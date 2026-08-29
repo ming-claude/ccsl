@@ -3,12 +3,12 @@ package config
 import (
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 
 	gojson "github.com/goccy/go-json"
+	"github.com/ming-claude/ccsl/internal/fsatomic"
 	"github.com/ming-claude/ccsl/presets"
 	"github.com/ming-claude/ccsl/themes"
 )
@@ -29,15 +29,30 @@ type PresetConfig struct {
 
 // ThemeConfig represents a theme file's content.
 type ThemeConfig struct {
-	Variant   string                  `json:"variant"`
+	Variant string `json:"variant"`
+	// Extends names a theme to inherit colours from. A block variant is its
+	// base theme plus a background per group, so it declares only the
+	// backgrounds and lets the base supply every foreground.
+	Extends   string                  `json:"extends"`
 	Separator *string                 `json:"separator"`
 	Colors    map[string]SegmentColor `json:"colors"`
 }
 
-// LoadTheme loads a theme by name from the embedded FS.
+// maxThemeDepth bounds the inheritance chain. Themes are embedded in the
+// binary, so a cycle is a build defect; the bound just stops it recursing.
+const maxThemeDepth = 4
+
+// LoadTheme loads a theme by name from the embedded FS, resolving inheritance.
 func LoadTheme(name string) (*ThemeConfig, error) {
-	filename := name + ".json"
-	data, err := themes.FS.ReadFile(filename)
+	return loadTheme(name, 0)
+}
+
+func loadTheme(name string, depth int) (*ThemeConfig, error) {
+	if depth > maxThemeDepth {
+		return nil, fmt.Errorf("load theme %q: inheritance chain too deep", name)
+	}
+
+	data, err := themes.FS.ReadFile(name + ".json")
 	if err != nil {
 		return nil, fmt.Errorf("load theme %q: %w", name, err)
 	}
@@ -45,6 +60,35 @@ func LoadTheme(name string) (*ThemeConfig, error) {
 	var theme ThemeConfig
 	if err := gojson.Unmarshal(data, &theme); err != nil {
 		return nil, fmt.Errorf("load theme %q: %w", name, err)
+	}
+	if theme.Extends == "" {
+		return &theme, nil
+	}
+
+	base, err := loadTheme(theme.Extends, depth+1)
+	if err != nil {
+		return nil, fmt.Errorf("load theme %q: %w", name, err)
+	}
+
+	merged := make(map[string]SegmentColor, len(base.Colors)+len(theme.Colors))
+	for g, c := range base.Colors {
+		merged[g] = c
+	}
+	for g, c := range theme.Colors {
+		// An inheriting theme overrides field by field, so declaring only a
+		// background keeps the base foreground rather than blanking it.
+		inherited := merged[g]
+		if c.Fg != "" {
+			inherited.Fg = c.Fg
+		}
+		if c.Bg != "" {
+			inherited.Bg = c.Bg
+		}
+		merged[g] = inherited
+	}
+	theme.Colors = merged
+	if theme.Separator == nil {
+		theme.Separator = base.Separator
 	}
 	return &theme, nil
 }
@@ -99,64 +143,69 @@ func configPath() (string, error) {
 	return filepath.Join(dir, configFileName), nil
 }
 
-// loadUserConfig loads the user configuration from ~/.claude/ccsl/config.json.
-// Returns nil, nil if the file does not exist.
-func loadUserConfig() (*UserConfig, error) {
+// loadUserConfig reads ~/.claude/ccsl/config.json.
+//
+// It never fails the caller. A missing file is the normal first-run state, and
+// a hand-edited file that no longer parses must not take the status line down
+// with it — the whole row would vanish at exactly the moment the user is
+// looking for the mistake. Both degrade to defaults, and the reason is
+// reported so Resolve can put it in the debug record.
+func loadUserConfig() (*UserConfig, string) {
 	path, err := configPath()
 	if err != nil {
-		return nil, err
+		return nil, "no home directory: " + err.Error()
 	}
 
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
+			return nil, ""
 		}
-		return nil, fmt.Errorf("read user config: %w", err)
+		return nil, "read " + path + ": " + err.Error()
 	}
 
 	var uc UserConfig
 	if err := gojson.Unmarshal(data, &uc); err != nil {
-		return nil, fmt.Errorf("parse user config: %w", err)
+		return nil, "parse " + path + ": " + err.Error()
 	}
-	return &uc, nil
+	return &uc, ""
 }
 
-// Load loads the final resolved runtime configuration.
-// Steps: read UserConfig -> load preset -> load theme -> merge disabled -> resolve defaults.
-func Load() (*Config, error) {
-	uc, err := loadUserConfig()
-	if err != nil {
-		return nil, err
+// Load resolves the runtime configuration, falling back per field rather than
+// failing: every stage of the status line must be total.
+func Load() *Config {
+	uc, problem := loadUserConfig()
+	cfg := Resolve(uc)
+	if problem != "" {
+		cfg.Problems = append([]string{problem}, cfg.Problems...)
 	}
-	return Resolve(uc)
+	return cfg
 }
 
-// LoadWithUserConfig loads both the resolved Config and the raw UserConfig.
-// The UserConfig is needed by the TUI for saving.
-func LoadWithUserConfig() (*Config, *UserConfig, error) {
-	uc, err := loadUserConfig()
-	if err != nil {
-		return nil, nil, err
-	}
+// LoadWithUserConfig returns both the resolved Config and the raw UserConfig
+// the TUI edits and saves.
+func LoadWithUserConfig() (*Config, *UserConfig) {
+	uc, problem := loadUserConfig()
 	if uc == nil {
 		uc = &UserConfig{}
 	}
-	cfg, err := Resolve(uc)
-	if err != nil {
-		return nil, nil, err
+	cfg := Resolve(uc)
+	if problem != "" {
+		cfg.Problems = append([]string{problem}, cfg.Problems...)
 	}
-	return cfg, uc, nil
+	return cfg, uc
 }
 
-// Resolve builds a runtime Config from a UserConfig.
-// If uc is nil, default values are used.
-func Resolve(uc *UserConfig) (*Config, error) {
+// Resolve builds a runtime Config from a UserConfig, substituting defaults for
+// anything missing or unusable. It cannot fail: a status line that renders the
+// default layout is useful, one that renders nothing is not. Whatever it had to
+// substitute is recorded in Config.Problems for the debug log.
+func Resolve(uc *UserConfig) *Config {
 	if uc == nil {
 		uc = &UserConfig{}
 	}
+	var problems []string
 
-	// Determine preset, theme, style with defaults.
 	presetName := uc.Preset
 	if presetName == "" {
 		presetName = defaultPreset
@@ -170,52 +219,71 @@ func Resolve(uc *UserConfig) (*Config, error) {
 		style = defaultStyle
 	}
 
-	// Load preset.
 	preset, err := LoadPreset(presetName)
 	if err != nil {
-		return nil, err
+		problems = append(problems, fmt.Sprintf("preset %q not found, using %q", presetName, defaultPreset))
+		presetName = defaultPreset
+		preset, err = LoadPreset(defaultPreset)
+		if err != nil {
+			// The default preset is embedded in the binary, so this is a build
+			// defect rather than a user one. Carry on with an empty layout so
+			// the process still exits 0.
+			problems = append(problems, "built-in default preset is unreadable: "+err.Error())
+			preset = &PresetConfig{}
+		}
 	}
 
-	// Load theme with fallback to default if configured theme is missing.
 	theme, err := LoadTheme(themeName)
 	if err != nil {
-		slog.Warn("configured theme not found, falling back to default",
-			"theme", themeName, "default", defaultTheme)
+		problems = append(problems, fmt.Sprintf("theme %q not found, using %q", themeName, defaultTheme))
+		themeName = defaultTheme
 		theme, err = LoadTheme(defaultTheme)
 		if err != nil {
-			return nil, fmt.Errorf("theme %q not found and fallback %q also failed: %w",
-				themeName, defaultTheme, err)
+			problems = append(problems, "built-in default theme is unreadable: "+err.Error())
+			theme = &ThemeConfig{}
 		}
-		themeName = defaultTheme
 	}
 
-	// Auto-downgrade block theme when truecolor not available.
-	// Claude Code's Ink TUI re-renders ANSI through chalk, which
-	// downgrades RGB backgrounds based on supports-color detection.
-	// Switching to non-block avoids unusable black backgrounds.
 	colorLevel := DetectColorLevel()
+
+	// Claude Code re-renders our ANSI through its own colour pipeline, which
+	// downgrades RGB backgrounds when the terminal does not report truecolor.
+	// A block theme then paints unusable near-black blocks, so fall back to the
+	// same theme without them.
 	if colorLevel < ColorLevelTruecolor && theme.Variant == "block" {
-		nonBlockName := strings.TrimSuffix(themeName, "-block")
-		if nonBlockName != themeName {
-			if nbTheme, err := LoadTheme(nonBlockName); err == nil {
-				slog.Info("truecolor not detected, downgrading to non-block theme",
-					"from", themeName, "to", nonBlockName, "color_level", colorLevel)
-				theme = nbTheme
-				themeName = nonBlockName
+		if plain := strings.TrimSuffix(themeName, "-block"); plain != themeName {
+			if nb, err := LoadTheme(plain); err == nil {
+				theme = nb
+				themeName = plain
+			} else {
+				problems = append(problems, fmt.Sprintf("theme %q has no non-block variant to downgrade to", themeName))
 			}
 		}
 	}
 
-	// Build disabled set: union of preset defaults + user disabled_segments.
-	disabled := make(map[string]bool)
+	// The disabled set is the union of the preset's own defaults and the
+	// user's choices; the preset half is what the TUI must show as already off.
+	disabled := make(map[string]bool, len(preset.Disabled)+len(uc.DisabledSegments))
+	presetDisabled := make(map[string]bool, len(preset.Disabled))
 	for _, s := range preset.Disabled {
 		disabled[s] = true
+		presetDisabled[s] = true
 	}
 	for _, s := range uc.DisabledSegments {
 		disabled[s] = true
 	}
 
-	// Resolve separator from theme.
+	// A user layout replaces the preset's entirely; presets are starting points.
+	lines := preset.Lines
+	if len(uc.Lines) > 0 {
+		lines = uc.Lines
+	}
+
+	// NO_COLOR and TERM=dumb are honoured by dropping the palette outright.
+	// Detecting the level and then emitting truecolor anyway, which is what
+	// happened before, makes the detection worse than useless.
+	noColor := colorLevel == ColorLevelNone
+
 	var separator string
 	var separatorSet bool
 	if theme.Separator != nil {
@@ -224,31 +292,41 @@ func Resolve(uc *UserConfig) (*Config, error) {
 	}
 
 	return &Config{
-		Preset:       presetName,
-		Theme:        themeName,
-		Style:        style,
-		Lines:        preset.Lines,
-		Disabled:     disabled,
-		ThemeColors:  theme.Colors,
-		Separator:    separator,
-		SeparatorSet: separatorSet,
-		Debug:        uc.Debug,
-		Snapshot:     uc.Snapshot,
-	}, nil
+		Preset:         presetName,
+		Theme:          themeName,
+		Style:          style,
+		Lines:          lines,
+		Disabled:       disabled,
+		PresetDisabled: presetDisabled,
+		ThemeColors:    theme.Colors,
+		Separator:      separator,
+		SeparatorSet:   separatorSet,
+		NoColor:        noColor,
+		Debug:          uc.Debug,
+		Snapshot:       uc.Snapshot,
+		Problems:       problems,
+	}
+}
+
+// fallbackColor is used for a group the theme says nothing about. A new group
+// then renders in a plain but legible style instead of an unstyled block, and
+// TestRegistryInvariants reports the gap at test time.
+var fallbackColor = SegmentColor{Fg: "#b0b0b0"}
+
+// ColorFor returns the theme's colour for a group, or a neutral default. It
+// returns nothing at all when colour is switched off.
+func (c *Config) ColorFor(group string) SegmentColor {
+	if c.NoColor {
+		return SegmentColor{}
+	}
+	if col, ok := c.ThemeColors[group]; ok && !col.IsZero() {
+		return col
+	}
+	return fallbackColor
 }
 
 // Save writes the UserConfig to ~/.claude/ccsl/config.json.
-// Uses atomic write (temp file + fsync + rename) for safety.
 func Save(uc *UserConfig) error {
-	dir, err := configDir()
-	if err != nil {
-		return err
-	}
-
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create config dir: %w", err)
-	}
-
 	data, err := gojson.MarshalIndent(uc, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
@@ -259,33 +337,5 @@ func Save(uc *UserConfig) error {
 	if err != nil {
 		return err
 	}
-
-	// Atomic write: temp file -> fsync -> rename.
-	tmp := path + ".tmp"
-	f, err := os.Create(tmp)
-	if err != nil {
-		return fmt.Errorf("create temp config: %w", err)
-	}
-
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return fmt.Errorf("write temp config: %w", err)
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return fmt.Errorf("sync temp config: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("close temp config: %w", err)
-	}
-
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("rename temp config: %w", err)
-	}
-
-	return nil
+	return fsatomic.Write(path, data, 0o644, 0o755)
 }

@@ -5,17 +5,14 @@ import (
 	"testing"
 )
 
-// testElemWidths computes elemWidths from elements (simulating un-truncated budget).
+// testElemWidths computes elemWidths from elements (simulating un-truncated
+// budget): raw text widths, the same units budgetLine produces.
 func testElemWidths(allLines [][]RenderedElement) [][]int {
 	widths := make([][]int, len(allLines))
 	for li, line := range allLines {
 		widths[li] = make([]int, len(line))
 		for ei, e := range line {
-			w := DisplayWidth(buildElementText(e))
-			if e.BgColor != "" {
-				w += 2 // block padding
-			}
-			widths[li][ei] = w
+			widths[li][ei] = DisplayWidth(buildElementText(e))
 		}
 	}
 	return widths
@@ -90,38 +87,6 @@ func TestMergeSameColorBlocks_HiddenSkipped(t *testing.T) {
 	}
 }
 
-// TestPadLineToWidth: short line gets padded to target width.
-func TestPadLineToWidth(t *testing.T) {
-	line := "hello" // display width 5
-	got := PadLineToWidth(line, 10, "#282828")
-	stripped := StripANSI(got)
-	w := DisplayWidth(stripped)
-	if w != 10 {
-		t.Errorf("expected display width 10 after pad, got %d (stripped: %q)", w, stripped)
-	}
-	if !strings.HasPrefix(stripped, "hello") {
-		t.Errorf("padded line should start with 'hello', got: %q", stripped)
-	}
-}
-
-// TestPadLineToWidth_AlreadyFits: no extra padding when line is already wide enough.
-func TestPadLineToWidth_AlreadyFits(t *testing.T) {
-	line := "hello world" // display width 11
-	got := PadLineToWidth(line, 5, "#282828")
-	if got != line {
-		t.Errorf("line already at/above width should be returned unchanged, got: %q", got)
-	}
-}
-
-// TestPadLineToWidth_EmptyFillColor: no padding without a fill color.
-func TestPadLineToWidth_EmptyFillColor(t *testing.T) {
-	line := "hello"
-	got := PadLineToWidth(line, 20, "")
-	if got != line {
-		t.Errorf("empty fill color should return unchanged, got: %q", got)
-	}
-}
-
 // TestSmartAlign_Basic verifies that multi-line alignment produces the correct
 // pad structure to align block boundaries across lines.
 func TestSmartAlign_Basic(t *testing.T) {
@@ -135,7 +100,7 @@ func TestSmartAlign_Basic(t *testing.T) {
 		{Primary: "a", BgColor: "#008080"},
 	}
 	allLines := [][]RenderedElement{line0, line1}
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 0)
 	pads := result.Pads
 
 	if len(pads) != 2 {
@@ -167,7 +132,7 @@ func TestSmartAlign_SingleLine(t *testing.T) {
 		{Primary: "world", BgColor: "#ffd700"},
 	}
 	allLines := [][]RenderedElement{line}
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 0)
 	pads := result.Pads
 	if len(pads) != 1 {
 		t.Fatalf("expected 1 pad slice, got %d", len(pads))
@@ -195,7 +160,7 @@ func TestSmartAlign_NoBgColor(t *testing.T) {
 		{Primary: "yz"}, // no bg
 	}
 	allLines := [][]RenderedElement{line0, line1}
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 0)
 	pads := result.Pads
 	if len(pads) != 2 {
 		t.Fatalf("expected 2 pad slices, got %d", len(pads))
@@ -226,7 +191,7 @@ func TestSmartAlign_NoBgColor_WithSeparator(t *testing.T) {
 		{Primary: "v1.2"},
 	}
 	allLines := [][]RenderedElement{line0, line1}
-	result := SmartAlign(allLines, testElemWidths(allLines), " │ ", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, " │ ", 0)
 	want := [][]int{{0, 0}, {2, 0}}
 	for li, lp := range result.Pads {
 		for ei, p := range lp {
@@ -248,7 +213,7 @@ func TestSmartAlign_NoBgColor_NoTrailingFill(t *testing.T) {
 	line0 := []RenderedElement{{Primary: "abcde"}}
 	line1 := []RenderedElement{{Primary: "xy"}}
 	allLines := [][]RenderedElement{line0, line1}
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 0)
 	// Line 0 should get 0 pad (it defines the max).
 	if result.Pads[0][0] != 0 {
 		t.Errorf("pads[0][0] = %d, want 0", result.Pads[0][0])
@@ -274,7 +239,7 @@ func TestSmartAlign_NoBgColor_DifferentElementCounts(t *testing.T) {
 		{Primary: "XX"}, {Primary: "Y"},
 	}
 	allLines := [][]RenderedElement{line0, line1}
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 0)
 	want0 := []int{1, 0, 0}
 	for ei, p := range result.Pads[0] {
 		if p != want0[ei] {
@@ -290,10 +255,10 @@ func TestSmartAlign_NoBgColor_DifferentElementCounts(t *testing.T) {
 
 // TestSmartAlign_EqualWidths: lines with equal widths need no alignment.
 func TestSmartAlign_EqualWidths(t *testing.T) {
-	line0 := []RenderedElement{{Primary: "ab", BgColor: "#111"}}
-	line1 := []RenderedElement{{Primary: "cd", BgColor: "#222"}}
+	line0 := []RenderedElement{{Primary: "ab", BgColor: "#111111"}}
+	line1 := []RenderedElement{{Primary: "cd", BgColor: "#222222"}}
 	allLines := [][]RenderedElement{line0, line1}
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 0)
 	for li, lp := range result.Pads {
 		for ei, p := range lp {
 			if p != 0 {
@@ -306,10 +271,10 @@ func TestSmartAlign_EqualWidths(t *testing.T) {
 // TestSmartAlign_SpreadExceedsMax: boundaries too far apart are not clustered,
 // but trailing fill still applies (shorter line padded to match longer).
 func TestSmartAlign_SpreadExceedsMax(t *testing.T) {
-	line0 := []RenderedElement{{Primary: strings.Repeat("x", 30), BgColor: "#111"}}
-	line1 := []RenderedElement{{Primary: "a", BgColor: "#222"}}
+	line0 := []RenderedElement{{Primary: strings.Repeat("x", 30), BgColor: "#111111"}}
+	line1 := []RenderedElement{{Primary: "a", BgColor: "#222222"}}
 	allLines := [][]RenderedElement{line0, line1}
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 0)
 	pads := result.Pads
 	// Line 0 is widest — no padding (B constraint: widest line's last group = 0).
 	if pads[0][0] != 0 {
@@ -324,22 +289,22 @@ func TestSmartAlign_SpreadExceedsMax(t *testing.T) {
 // TestSmartAlign_MultiBlock: 3 lines × 3 colored blocks, verifying multi-cluster alignment.
 func TestSmartAlign_MultiBlock(t *testing.T) {
 	line0 := []RenderedElement{
-		{Primary: "model", BgColor: "#a00"},
-		{Primary: "cwd-path", BgColor: "#0a0"},
-		{Primary: "git", BgColor: "#00a"},
+		{Primary: "model", BgColor: "#aa0000"},
+		{Primary: "cwd-path", BgColor: "#00aa00"},
+		{Primary: "git", BgColor: "#0000aa"},
 	}
 	line1 := []RenderedElement{
-		{Primary: "ctx", BgColor: "#a00"},
-		{Primary: "tokens", BgColor: "#0a0"},
-		{Primary: "cost", BgColor: "#00a"},
+		{Primary: "ctx", BgColor: "#aa0000"},
+		{Primary: "tokens", BgColor: "#00aa00"},
+		{Primary: "cost", BgColor: "#0000aa"},
 	}
 	line2 := []RenderedElement{
-		{Primary: "usage", BgColor: "#a00"},
-		{Primary: "weekly", BgColor: "#0a0"},
-		{Primary: "ver", BgColor: "#00a"},
+		{Primary: "usage", BgColor: "#aa0000"},
+		{Primary: "weekly", BgColor: "#00aa00"},
+		{Primary: "ver", BgColor: "#0000aa"},
 	}
 	allLines := [][]RenderedElement{line0, line1, line2}
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 0)
 	pads := result.Pads
 
 	for li, lp := range pads {
@@ -367,19 +332,19 @@ func TestSmartAlign_MultiBlock(t *testing.T) {
 // coverage, the algorithm should prefer the one with lower variance.
 func TestSmartAlign_VariancePreferred(t *testing.T) {
 	line0 := []RenderedElement{
-		{Primary: "AAAA", BgColor: "#a00"},
-		{Primary: "BB", BgColor: "#0a0"},
+		{Primary: "AAAA", BgColor: "#aa0000"},
+		{Primary: "BB", BgColor: "#00aa00"},
 	}
 	line1 := []RenderedElement{
-		{Primary: "AAAAA", BgColor: "#a00"},
-		{Primary: "B", BgColor: "#0a0"},
+		{Primary: "AAAAA", BgColor: "#aa0000"},
+		{Primary: "B", BgColor: "#00aa00"},
 	}
 	line2 := []RenderedElement{
-		{Primary: "AAAAAA", BgColor: "#a00"},
-		{Primary: "BBB", BgColor: "#0a0"},
+		{Primary: "AAAAAA", BgColor: "#aa0000"},
+		{Primary: "BBB", BgColor: "#00aa00"},
 	}
 	allLines := [][]RenderedElement{line0, line1, line2}
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 0)
 	pads := result.Pads
 
 	for li, lp := range pads {
@@ -414,19 +379,19 @@ func TestSmartAlign_SeparatorWidth(t *testing.T) {
 	// but second boundaries shift by the same amount. The algorithm should
 	// still produce valid, non-negative pads.
 	line0 := []RenderedElement{
-		{Primary: "AAA", BgColor: "#a00"},
-		{Primary: "B", BgColor: "#0a0"},
+		{Primary: "AAA", BgColor: "#aa0000"},
+		{Primary: "B", BgColor: "#00aa00"},
 	}
 	line1 := []RenderedElement{
-		{Primary: "AA", BgColor: "#a00"},
-		{Primary: "BB", BgColor: "#0a0"},
+		{Primary: "AA", BgColor: "#aa0000"},
+		{Primary: "BB", BgColor: "#00aa00"},
 	}
 	line2 := []RenderedElement{
-		{Primary: "A", BgColor: "#a00"},
-		{Primary: "BBB", BgColor: "#0a0"},
+		{Primary: "A", BgColor: "#aa0000"},
+		{Primary: "BBB", BgColor: "#00aa00"},
 	}
 	allLines := [][]RenderedElement{line0, line1, line2}
-	result := SmartAlign(allLines, testElemWidths(allLines), " | ", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, " | ", 0)
 	pads := result.Pads
 
 	for li, lp := range pads {
@@ -445,15 +410,15 @@ func TestSmartAlign_CustomSeparatorAfter(t *testing.T) {
 	// Line 1: [AA](4) defaultSep(3) [B](3)  → boundary at 4, then 4+3+3=10
 	// Second boundaries differ by 2 → line 0 gets +2 pad on second element.
 	line0 := []RenderedElement{
-		{Primary: "AA", BgColor: "#a00", SeparatorAfter: " "},
-		{Primary: "B", BgColor: "#0a0"},
+		{Primary: "AA", BgColor: "#aa0000", SeparatorAfter: " "},
+		{Primary: "B", BgColor: "#00aa00"},
 	}
 	line1 := []RenderedElement{
-		{Primary: "AA", BgColor: "#a00"},
-		{Primary: "B", BgColor: "#0a0"},
+		{Primary: "AA", BgColor: "#aa0000"},
+		{Primary: "B", BgColor: "#00aa00"},
 	}
 	allLines := [][]RenderedElement{line0, line1}
-	result := SmartAlign(allLines, testElemWidths(allLines), " | ", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, " | ", 0)
 	pads := result.Pads
 
 	// First boundaries are equal (both at 4) → no padding on first element.
@@ -480,11 +445,11 @@ func TestSmartAlign_TrailingFill(t *testing.T) {
 	// Line 2: [ABC](5)    → width 5
 	// No alignment possible (single block per line, spread=3≤16 → cluster).
 	// After alignment: all align to 7. Trailing fill: line1 +3, line2 +2.
-	line0 := []RenderedElement{{Primary: "ABCDE", BgColor: "#a00"}}
-	line1 := []RenderedElement{{Primary: "AB", BgColor: "#a00"}}
-	line2 := []RenderedElement{{Primary: "ABC", BgColor: "#a00"}}
+	line0 := []RenderedElement{{Primary: "ABCDE", BgColor: "#aa0000"}}
+	line1 := []RenderedElement{{Primary: "AB", BgColor: "#aa0000"}}
+	line2 := []RenderedElement{{Primary: "ABC", BgColor: "#aa0000"}}
 	allLines := [][]RenderedElement{line0, line1, line2}
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 0)
 	pads := result.Pads
 
 	// Compute effective widths: elemWidth + pad should be equal across all lines.
@@ -505,15 +470,15 @@ func TestSmartAlign_BConstraint(t *testing.T) {
 	// Line 1: [AB](4)     [X](3)  → widths 4+3=7
 	// Line 0 is widest. Its last element (index 1) should get 0 padding.
 	line0 := []RenderedElement{
-		{Primary: "ABCDEF", BgColor: "#a00"},
-		{Primary: "XY", BgColor: "#0a0"},
+		{Primary: "ABCDEF", BgColor: "#aa0000"},
+		{Primary: "XY", BgColor: "#00aa00"},
 	}
 	line1 := []RenderedElement{
-		{Primary: "AB", BgColor: "#a00"},
-		{Primary: "X", BgColor: "#0a0"},
+		{Primary: "AB", BgColor: "#aa0000"},
+		{Primary: "X", BgColor: "#00aa00"},
 	}
 	allLines := [][]RenderedElement{line0, line1}
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 0)
 	pads := result.Pads
 
 	// Line 0 is widest — its last element should have 0 pad.
@@ -532,10 +497,10 @@ func TestSmartAlign_BConstraint(t *testing.T) {
 
 // TestSmartAlign_TrailingFill_EqualWidths: equal-width lines get zero trailing fill.
 func TestSmartAlign_TrailingFill_EqualWidths(t *testing.T) {
-	line0 := []RenderedElement{{Primary: "AB", BgColor: "#111"}}
-	line1 := []RenderedElement{{Primary: "CD", BgColor: "#222"}}
+	line0 := []RenderedElement{{Primary: "AB", BgColor: "#111111"}}
+	line1 := []RenderedElement{{Primary: "CD", BgColor: "#222222"}}
 	allLines := [][]RenderedElement{line0, line1}
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 0)
 	for li, lp := range result.Pads {
 		for ei, p := range lp {
 			if p != 0 {
@@ -547,10 +512,10 @@ func TestSmartAlign_TrailingFill_EqualWidths(t *testing.T) {
 
 // TestSmartAlign_TrailingFill_NoBgLines: lines without colored blocks get no trailing fill.
 func TestSmartAlign_TrailingFill_NoBgLines(t *testing.T) {
-	line0 := []RenderedElement{{Primary: "ABCDE", BgColor: "#a00"}}
+	line0 := []RenderedElement{{Primary: "ABCDE", BgColor: "#aa0000"}}
 	line1 := []RenderedElement{{Primary: "X"}} // no bg
 	allLines := [][]RenderedElement{line0, line1}
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 0)
 
 	// Line 1 has no colored blocks → no trailing fill.
 	for ei, p := range result.Pads[1] {
@@ -562,11 +527,11 @@ func TestSmartAlign_TrailingFill_NoBgLines(t *testing.T) {
 
 // TestSmartAlign_WidthAware_NoShrinkNeeded: alignment fits within maxWidth.
 func TestSmartAlign_WidthAware_NoShrinkNeeded(t *testing.T) {
-	line0 := []RenderedElement{{Primary: "AB", BgColor: "#a00"}}
-	line1 := []RenderedElement{{Primary: "A", BgColor: "#a00"}}
+	line0 := []RenderedElement{{Primary: "AB", BgColor: "#aa0000"}}
+	line1 := []RenderedElement{{Primary: "A", BgColor: "#aa0000"}}
 	allLines := [][]RenderedElement{line0, line1}
 	// maxWidth=10, line widths are 4 and 3 — plenty of room.
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 10)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 10)
 	if result.Shrinks != nil {
 		t.Errorf("expected nil Shrinks when alignment fits, got %v", result.Shrinks)
 	}
@@ -580,16 +545,16 @@ func TestSmartAlign_WidthAware_ShrinkNeeded(t *testing.T) {
 	// Boundaries: {9,13} and {7,12}. Cluster target=13, line 1 pad=1 (≤maxGroupPad).
 	// After padding: maxEff=13 > maxWidth=12 → shrink line 0's variable by 1.
 	line0 := []RenderedElement{
-		{Primary: "xxxxxxx", BgColor: "#a00", IsVariable: true, MinWidth: 5},
-		{Primary: "BB", BgColor: "#0a0"},
+		{Primary: "xxxxxxx", BgColor: "#aa0000", IsVariable: true, MinWidth: 5},
+		{Primary: "BB", BgColor: "#00aa00"},
 	}
 	line1 := []RenderedElement{
-		{Primary: "short", BgColor: "#a00"},
-		{Primary: "BBB", BgColor: "#0a0"},
+		{Primary: "short", BgColor: "#aa0000"},
+		{Primary: "BBB", BgColor: "#00aa00"},
 	}
 	allLines := [][]RenderedElement{line0, line1}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, "", 12)
+	result := SmartAlign(allLines, ew, nil, "", 12)
 
 	// Should have shrinkage on line 0's variable element.
 	if result.Shrinks == nil {
@@ -608,13 +573,13 @@ func TestSmartAlign_WidthAware_ShrinkNeeded(t *testing.T) {
 // TestSmartAlign_WidthAware_Unlimited: maxWidth=0 means no width checking.
 func TestSmartAlign_WidthAware_Unlimited(t *testing.T) {
 	line0 := []RenderedElement{
-		{Primary: strings.Repeat("x", 50), BgColor: "#a00", IsVariable: true, MinWidth: 10},
+		{Primary: strings.Repeat("x", 50), BgColor: "#aa0000", IsVariable: true, MinWidth: 10},
 	}
 	line1 := []RenderedElement{
-		{Primary: "A", BgColor: "#a00"},
+		{Primary: "A", BgColor: "#aa0000"},
 	}
 	allLines := [][]RenderedElement{line0, line1}
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 0)
 	if result.Shrinks != nil {
 		t.Errorf("maxWidth=0 should not cause shrinkage, got %v", result.Shrinks)
 	}
@@ -628,10 +593,10 @@ func TestSmartAlign_WidthAware_InfeasibleCluster(t *testing.T) {
 	// maxWidth=15. Even fully shrinking line 0 (cap=32-10=22) would give 10,
 	// still fits. But alignment wants to pad line 1 to 32 → 32 > 15.
 	// Let's make it truly infeasible: no variable-width elements.
-	line0 := []RenderedElement{{Primary: strings.Repeat("x", 30), BgColor: "#a00"}}
-	line1 := []RenderedElement{{Primary: "A", BgColor: "#a00"}}
+	line0 := []RenderedElement{{Primary: strings.Repeat("x", 30), BgColor: "#aa0000"}}
+	line1 := []RenderedElement{{Primary: "A", BgColor: "#aa0000"}}
 	allLines := [][]RenderedElement{line0, line1}
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 15)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 15)
 	// Spread is 32-3=29 > maxAlignSpread(16), so no clustering occurs.
 	// Trailing fill capped at maxWidth. No shrinkage possible (no variable elements).
 	if result.Shrinks != nil {
@@ -644,15 +609,15 @@ func TestSmartAlign_WidthAware_InfeasibleCluster(t *testing.T) {
 func TestSmartAlign_WidthAware_AlreadyAtMinWidth(t *testing.T) {
 	// Simulate post-budget: elemWidth == MinWidth → 0 capacity.
 	line0 := []RenderedElement{
-		{Primary: "ABCDEFGH", BgColor: "#a00", IsVariable: true, MinWidth: 10},
+		{Primary: "ABCDEFGH", BgColor: "#aa0000", IsVariable: true, MinWidth: 10},
 	}
 	line1 := []RenderedElement{
-		{Primary: "A", BgColor: "#a00"},
+		{Primary: "A", BgColor: "#aa0000"},
 	}
 	allLines := [][]RenderedElement{line0, line1}
 	// Override elemWidths to simulate budgetLine already shrunk to MinWidth.
 	ew := [][]int{{10}, {3}}
-	result := SmartAlign(allLines, ew, "", 8)
+	result := SmartAlign(allLines, ew, nil, "", 8)
 	// Can't shrink below MinWidth. Trailing fill capped at maxWidth.
 	if result.Shrinks != nil {
 		t.Errorf("expected nil Shrinks (already at MinWidth), got %v", result.Shrinks)
@@ -669,15 +634,15 @@ func TestSmartAlign_DisplacementPenalty(t *testing.T) {
 	// maxLinePad=11 > maxGroupPad(6) → effectiveLines demoted from 2 to 1 → skipped.
 	// Result: first boundaries NOT aligned (displacement too high).
 	line0 := []RenderedElement{
-		{Primary: "A", BgColor: "#a00"},
-		{Primary: "BBBB", BgColor: "#0a0"},
+		{Primary: "A", BgColor: "#aa0000"},
+		{Primary: "BBBB", BgColor: "#00aa00"},
 	}
 	line1 := []RenderedElement{
-		{Primary: "AAAAAAAAAAAA", BgColor: "#a00"},
-		{Primary: "B", BgColor: "#0a0"},
+		{Primary: "AAAAAAAAAAAA", BgColor: "#aa0000"},
+		{Primary: "B", BgColor: "#00aa00"},
 	}
 	allLines := [][]RenderedElement{line0, line1}
-	result := SmartAlign(allLines, testElemWidths(allLines), "", 0)
+	result := SmartAlign(allLines, testElemWidths(allLines), nil, "", 0)
 	pads := result.Pads
 
 	// Line 0's first element should NOT get 11 columns of padding.
@@ -710,23 +675,23 @@ func TestSmartAlign_CrossBlockBoundaryContamination(t *testing.T) {
 	// Bug: L2G3 (original pos=16) sits in the G2 window. lastPosPerLine picks
 	// L2G3 over L2G2, so L2G2 gets assigned without padding.
 	line0 := []RenderedElement{
-		{Primary: "AAAA", BgColor: "#a00"},
-		{Primary: "BBBBBBB", BgColor: "#0a0"},
-		{Primary: "CCCCCCCCCCCCCCCCCCCC", BgColor: "#00a"},
+		{Primary: "AAAA", BgColor: "#aa0000"},
+		{Primary: "BBBBBBB", BgColor: "#00aa00"},
+		{Primary: "CCCCCCCCCCCCCCCCCCCC", BgColor: "#0000aa"},
 	}
 	line1 := []RenderedElement{
-		{Primary: "AAAAAA", BgColor: "#a00"},
-		{Primary: "BBBBBBBBB", BgColor: "#0a0"},
-		{Primary: "CC", BgColor: "#00a"},
+		{Primary: "AAAAAA", BgColor: "#aa0000"},
+		{Primary: "BBBBBBBBB", BgColor: "#00aa00"},
+		{Primary: "CC", BgColor: "#0000aa"},
 	}
 	line2 := []RenderedElement{
-		{Primary: "AAAA", BgColor: "#a00"},
-		{Primary: "BBBBB", BgColor: "#0a0"},
-		{Primary: "C", BgColor: "#00a"},
+		{Primary: "AAAA", BgColor: "#aa0000"},
+		{Primary: "BBBBB", BgColor: "#00aa00"},
+		{Primary: "C", BgColor: "#0000aa"},
 	}
 	allLines := [][]RenderedElement{line0, line1, line2}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, "", 0)
+	result := SmartAlign(allLines, ew, nil, "", 0)
 	pads := result.Pads
 
 	// Compute effective G2 boundary position for each line:
@@ -761,18 +726,18 @@ func TestSmartAlign_ShrinkOffsetGranularity(t *testing.T) {
 	//   Bug: uses per-line shrinkOffset → L0=15+3-15=3, G2 cluster skipped.
 	//   Fix: only count shrinks before G2 → shrinkUpTo=0, L0=18.
 	line0 := []RenderedElement{
-		{Primary: "AAAAA", BgColor: "#a00"},
-		{Primary: "BBBBBB", BgColor: "#0a0"},
-		{Primary: "CCCCCCCCCCCCCCCCCCCC", BgColor: "#00a", IsVariable: true, MinWidth: 5},
+		{Primary: "AAAAA", BgColor: "#aa0000"},
+		{Primary: "BBBBBB", BgColor: "#00aa00"},
+		{Primary: "CCCCCCCCCCCCCCCCCCCC", BgColor: "#0000aa", IsVariable: true, MinWidth: 5},
 	}
 	line1 := []RenderedElement{
-		{Primary: "AAAAAAAA", BgColor: "#a00"},
-		{Primary: "BBB", BgColor: "#0a0"},
-		{Primary: "CCC", BgColor: "#00a"},
+		{Primary: "AAAAAAAA", BgColor: "#aa0000"},
+		{Primary: "BBB", BgColor: "#00aa00"},
+		{Primary: "CCC", BgColor: "#0000aa"},
 	}
 	allLines := [][]RenderedElement{line0, line1}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, "", 25)
+	result := SmartAlign(allLines, ew, nil, "", 25)
 	pads := result.Pads
 
 	// G2 boundaries should be aligned at 18.
@@ -797,21 +762,21 @@ func TestSmartAlign_ShrinkAllOverwidthLines(t *testing.T) {
 	// Bug: distributeShrinkage overflow=1, shrinks only L0. L1 stays at 22.
 	// Fix: per-line shrinkage, both L0 and L1 shrunk by 1.
 	line0 := []RenderedElement{
-		{Primary: "AAAA", BgColor: "#a00", IsVariable: true, MinWidth: 3},
-		{Primary: "BBBBBBBBBB", BgColor: "#0a0"},
+		{Primary: "AAAA", BgColor: "#aa0000", IsVariable: true, MinWidth: 3},
+		{Primary: "BBBBBBBBBB", BgColor: "#00aa00"},
 	}
 	line1 := []RenderedElement{
-		{Primary: "AAAA", BgColor: "#a00", IsVariable: true, MinWidth: 3},
-		{Primary: "BBBBBBBBBB", BgColor: "#0a0"},
+		{Primary: "AAAA", BgColor: "#aa0000", IsVariable: true, MinWidth: 3},
+		{Primary: "BBBBBBBBBB", BgColor: "#00aa00"},
 	}
 	line2 := []RenderedElement{
-		{Primary: "AAAAAAAA", BgColor: "#a00"},
-		{Primary: "BBBBBBBB", BgColor: "#0a0"},
+		{Primary: "AAAAAAAA", BgColor: "#aa0000"},
+		{Primary: "BBBBBBBB", BgColor: "#00aa00"},
 	}
 	allLines := [][]RenderedElement{line0, line1, line2}
 	ew := testElemWidths(allLines)
 	maxWidth := 21
-	result := SmartAlign(allLines, ew, "", maxWidth)
+	result := SmartAlign(allLines, ew, nil, "", maxWidth)
 
 	// No line's effective width (including alignment padding, shrinkage,
 	// and trailing fill) should exceed maxWidth.
@@ -879,33 +844,17 @@ func smartAlignInvariants(
 		}
 	}
 
-	// Helper: compute effective line width including separators.
+	// Helper: the width the assembler will emit for line li, measured through
+	// the same authority budgeting and alignment use.
 	effectiveLineWidth := func(li int) int {
-		vis := make([]bool, len(allLines[li]))
-		for i := range vis {
-			vis[i] = true
-		}
-		blocks := mergeSameColorBlocks(allLines[li], vis)
-		w := 0
-		for bi, blk := range blocks {
-			if bi > 0 {
-				prevBlk := blocks[bi-1]
-				lastPrev := prevBlk.indices[len(prevBlk.indices)-1]
-				s := sep
-				if allLines[li][lastPrev].SeparatorAfter != "" {
-					s = allLines[li][lastPrev].SeparatorAfter
-				}
-				w += DisplayWidth(s)
-			}
-			for _, idx := range blk.indices {
-				shrink := 0
-				if result.Shrinks != nil {
-					shrink = result.Shrinks[li][idx]
-				}
-				w += ew[li][idx] - shrink + result.Pads[li][idx]
+		widths := make([]int, len(allLines[li]))
+		for ei := range widths {
+			widths[ei] = ew[li][ei]
+			if result.Shrinks != nil {
+				widths[ei] -= result.Shrinks[li][ei]
 			}
 		}
-		return w
+		return lineWidth(allLines[li], widths, result.Pads[li], nil, sep)
 	}
 
 	// --- Invariant 3: Width constraint ---
@@ -931,26 +880,10 @@ func smartAlignInvariants(
 			for i := range allVis {
 				allVis[i] = true
 			}
-			blocks := mergeSameColorBlocks(line, allVis)
-			pos := 0
 			coloredIdx := 0
-			for bi, blk := range blocks {
-				if bi > 0 {
-					prevBlk := blocks[bi-1]
-					lastPrev := prevBlk.indices[len(prevBlk.indices)-1]
-					s := sep
-					if line[lastPrev].SeparatorAfter != "" {
-						s = line[lastPrev].SeparatorAfter
-					}
-					pos += DisplayWidth(s)
-				}
-				bw := 0
-				for _, idx := range blk.indices {
-					bw += ew[li][idx]
-				}
-				pos += bw
+			for _, blk := range layoutLine(line, ew[li], nil, allVis, sep) {
 				if blk.bgColor != "" {
-					boundaries = append(boundaries, bndry{li, coloredIdx, blk.indices[len(blk.indices)-1], pos})
+					boundaries = append(boundaries, bndry{li, coloredIdx, blk.indices[len(blk.indices)-1], blk.end})
 					coloredIdx++
 				}
 			}
@@ -1053,7 +986,7 @@ func TestSmartAlign_BlackBox_UniformGroups(t *testing.T) {
 		},
 	}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, " ", 0)
+	result := SmartAlign(allLines, ew, nil, " ", 0)
 	smartAlignInvariants(t, allLines, ew, " ", 0, result)
 }
 
@@ -1079,7 +1012,7 @@ func TestSmartAlign_BlackBox_NarrowTerminal(t *testing.T) {
 	ew := testElemWidths(allLines)
 	for _, width := range []int{50, 40, 35, 30} {
 		t.Run(strings.Repeat("w", 0)+string(rune('0'+width/10))+string(rune('0'+width%10)), func(t *testing.T) {
-			result := SmartAlign(allLines, ew, " ", width)
+			result := SmartAlign(allLines, ew, nil, " ", width)
 			smartAlignInvariants(t, allLines, ew, " ", width, result)
 		})
 	}
@@ -1089,17 +1022,17 @@ func TestSmartAlign_BlackBox_AsymmetricGroupCounts(t *testing.T) {
 	// Line 0 has 3 groups, Line 1 has 2 groups.
 	allLines := [][]RenderedElement{
 		{
-			{Primary: "model", BgColor: "#a00"},
-			{Primary: "path", BgColor: "#0a0"},
-			{Primary: "branch", BgColor: "#00a"},
+			{Primary: "model", BgColor: "#aa0000"},
+			{Primary: "path", BgColor: "#00aa00"},
+			{Primary: "branch", BgColor: "#0000aa"},
 		},
 		{
-			{Primary: "context", BgColor: "#a00"},
-			{Primary: "cost", BgColor: "#0a0"},
+			{Primary: "context", BgColor: "#aa0000"},
+			{Primary: "cost", BgColor: "#00aa00"},
 		},
 	}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, " ", 0)
+	result := SmartAlign(allLines, ew, nil, " ", 0)
 	smartAlignInvariants(t, allLines, ew, " ", 0, result)
 }
 
@@ -1107,16 +1040,16 @@ func TestSmartAlign_BlackBox_LargeSpread(t *testing.T) {
 	// G1 boundaries far apart (>maxAlignSpread) → no G1 alignment.
 	allLines := [][]RenderedElement{
 		{
-			{Primary: "A", BgColor: "#a00"},
-			{Primary: "B", BgColor: "#0a0"},
+			{Primary: "A", BgColor: "#aa0000"},
+			{Primary: "B", BgColor: "#00aa00"},
 		},
 		{
-			{Primary: strings.Repeat("X", 20), BgColor: "#a00"},
-			{Primary: "Y", BgColor: "#0a0"},
+			{Primary: strings.Repeat("X", 20), BgColor: "#aa0000"},
+			{Primary: "Y", BgColor: "#00aa00"},
 		},
 	}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, "", 0)
+	result := SmartAlign(allLines, ew, nil, "", 0)
 	smartAlignInvariants(t, allLines, ew, "", 0, result)
 }
 
@@ -1124,16 +1057,16 @@ func TestSmartAlign_BlackBox_AllVariableWidth(t *testing.T) {
 	// Every group is variable-width under a tight maxWidth.
 	allLines := [][]RenderedElement{
 		{
-			{Primary: strings.Repeat("A", 15), BgColor: "#a00", IsVariable: true, MinWidth: 5},
-			{Primary: strings.Repeat("B", 15), BgColor: "#0a0", IsVariable: true, MinWidth: 5},
+			{Primary: strings.Repeat("A", 15), BgColor: "#aa0000", IsVariable: true, MinWidth: 5},
+			{Primary: strings.Repeat("B", 15), BgColor: "#00aa00", IsVariable: true, MinWidth: 5},
 		},
 		{
-			{Primary: strings.Repeat("C", 10), BgColor: "#a00", IsVariable: true, MinWidth: 5},
-			{Primary: strings.Repeat("D", 10), BgColor: "#0a0", IsVariable: true, MinWidth: 5},
+			{Primary: strings.Repeat("C", 10), BgColor: "#aa0000", IsVariable: true, MinWidth: 5},
+			{Primary: strings.Repeat("D", 10), BgColor: "#00aa00", IsVariable: true, MinWidth: 5},
 		},
 	}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, "", 20)
+	result := SmartAlign(allLines, ew, nil, "", 20)
 	smartAlignInvariants(t, allLines, ew, "", 20, result)
 }
 
@@ -1142,18 +1075,18 @@ func TestSmartAlign_BlackBox_MixedBgAndNoBg(t *testing.T) {
 	// receive alignment padding or interfere with colored block alignment.
 	allLines := [][]RenderedElement{
 		{
-			{Primary: "model", BgColor: "#a00"},
+			{Primary: "model", BgColor: "#aa0000"},
 			{Primary: " > "},
-			{Primary: "path", BgColor: "#0a0"},
+			{Primary: "path", BgColor: "#00aa00"},
 		},
 		{
-			{Primary: "ctx", BgColor: "#a00"},
+			{Primary: "ctx", BgColor: "#aa0000"},
 			{Primary: " > "},
-			{Primary: "tokens", BgColor: "#0a0"},
+			{Primary: "tokens", BgColor: "#00aa00"},
 		},
 	}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, "", 0)
+	result := SmartAlign(allLines, ew, nil, "", 0)
 	smartAlignInvariants(t, allLines, ew, "", 0, result)
 
 	// Non-bg elements should get zero padding.
@@ -1168,12 +1101,12 @@ func TestSmartAlign_BlackBox_MixedBgAndNoBg(t *testing.T) {
 func TestSmartAlign_BlackBox_IdenticalLines(t *testing.T) {
 	// All lines identical → zero padding, zero shrink.
 	line := []RenderedElement{
-		{Primary: "AAA", BgColor: "#a00"},
-		{Primary: "BBB", BgColor: "#0a0"},
+		{Primary: "AAA", BgColor: "#aa0000"},
+		{Primary: "BBB", BgColor: "#00aa00"},
 	}
 	allLines := [][]RenderedElement{line, line, line}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, "", 0)
+	result := SmartAlign(allLines, ew, nil, "", 0)
 	smartAlignInvariants(t, allLines, ew, "", 0, result)
 
 	for li, lp := range result.Pads {
@@ -1190,18 +1123,18 @@ func TestSmartAlign_BlackBox_ShrinkWithAlignment(t *testing.T) {
 	// should still align correctly using per-boundary shrink tracking.
 	allLines := [][]RenderedElement{
 		{
-			{Primary: "AA", BgColor: "#a00"},
-			{Primary: "BBBBB", BgColor: "#0a0"},
-			{Primary: strings.Repeat("C", 20), BgColor: "#00a", IsVariable: true, MinWidth: 5},
+			{Primary: "AA", BgColor: "#aa0000"},
+			{Primary: "BBBBB", BgColor: "#00aa00"},
+			{Primary: strings.Repeat("C", 20), BgColor: "#0000aa", IsVariable: true, MinWidth: 5},
 		},
 		{
-			{Primary: "AAAAAAA", BgColor: "#a00"},
-			{Primary: "BB", BgColor: "#0a0"},
-			{Primary: "CC", BgColor: "#00a"},
+			{Primary: "AAAAAAA", BgColor: "#aa0000"},
+			{Primary: "BB", BgColor: "#00aa00"},
+			{Primary: "CC", BgColor: "#0000aa"},
 		},
 	}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, "", 25)
+	result := SmartAlign(allLines, ew, nil, "", 25)
 	smartAlignInvariants(t, allLines, ew, "", 25, result)
 }
 
@@ -1209,16 +1142,16 @@ func TestSmartAlign_BlackBox_CustomSeparators(t *testing.T) {
 	// Mixed separator widths across lines.
 	allLines := [][]RenderedElement{
 		{
-			{Primary: "AA", BgColor: "#a00", SeparatorAfter: " "},
-			{Primary: "BB", BgColor: "#0a0"},
+			{Primary: "AA", BgColor: "#aa0000", SeparatorAfter: " "},
+			{Primary: "BB", BgColor: "#00aa00"},
 		},
 		{
-			{Primary: "AA", BgColor: "#a00", SeparatorAfter: " | "},
-			{Primary: "BB", BgColor: "#0a0"},
+			{Primary: "AA", BgColor: "#aa0000", SeparatorAfter: " | "},
+			{Primary: "BB", BgColor: "#00aa00"},
 		},
 	}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, " ", 0)
+	result := SmartAlign(allLines, ew, nil, " ", 0)
 	smartAlignInvariants(t, allLines, ew, " ", 0, result)
 }
 
@@ -1226,23 +1159,23 @@ func TestSmartAlign_BlackBox_ManyLinesNarrow(t *testing.T) {
 	// Stress: 3 lines, 3 variable groups each, very tight width.
 	allLines := [][]RenderedElement{
 		{
-			{Primary: strings.Repeat("A", 10), BgColor: "#a00", IsVariable: true, MinWidth: 3},
-			{Primary: strings.Repeat("B", 12), BgColor: "#0a0", IsVariable: true, MinWidth: 3},
-			{Primary: strings.Repeat("C", 8), BgColor: "#00a", IsVariable: true, MinWidth: 3},
+			{Primary: strings.Repeat("A", 10), BgColor: "#aa0000", IsVariable: true, MinWidth: 3},
+			{Primary: strings.Repeat("B", 12), BgColor: "#00aa00", IsVariable: true, MinWidth: 3},
+			{Primary: strings.Repeat("C", 8), BgColor: "#0000aa", IsVariable: true, MinWidth: 3},
 		},
 		{
-			{Primary: strings.Repeat("D", 8), BgColor: "#a00", IsVariable: true, MinWidth: 3},
-			{Primary: strings.Repeat("E", 10), BgColor: "#0a0", IsVariable: true, MinWidth: 3},
-			{Primary: strings.Repeat("F", 12), BgColor: "#00a", IsVariable: true, MinWidth: 3},
+			{Primary: strings.Repeat("D", 8), BgColor: "#aa0000", IsVariable: true, MinWidth: 3},
+			{Primary: strings.Repeat("E", 10), BgColor: "#00aa00", IsVariable: true, MinWidth: 3},
+			{Primary: strings.Repeat("F", 12), BgColor: "#0000aa", IsVariable: true, MinWidth: 3},
 		},
 		{
-			{Primary: strings.Repeat("G", 12), BgColor: "#a00", IsVariable: true, MinWidth: 3},
-			{Primary: strings.Repeat("H", 8), BgColor: "#0a0", IsVariable: true, MinWidth: 3},
-			{Primary: strings.Repeat("I", 10), BgColor: "#00a", IsVariable: true, MinWidth: 3},
+			{Primary: strings.Repeat("G", 12), BgColor: "#aa0000", IsVariable: true, MinWidth: 3},
+			{Primary: strings.Repeat("H", 8), BgColor: "#00aa00", IsVariable: true, MinWidth: 3},
+			{Primary: strings.Repeat("I", 10), BgColor: "#0000aa", IsVariable: true, MinWidth: 3},
 		},
 	}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, "", 25)
+	result := SmartAlign(allLines, ew, nil, "", 25)
 	smartAlignInvariants(t, allLines, ew, "", 25, result)
 }
 
@@ -1253,8 +1186,11 @@ func TestSmartAlign_BlackBox_ManyLinesNarrow(t *testing.T) {
 
 // g1Boundary returns the effective G1 boundary position (sum of elem 0
 // width + pad) for a line with ≥1 element.
-func g1Boundary(ew [][]int, pads [][]int, li int) int {
-	return ew[li][0] + pads[li][0]
+// blockBoundary returns the screen column at which line li's n-th colour block
+// ends, measured through the renderer's own layout so the expectations below
+// are in the columns a terminal would actually show.
+func blockBoundary(allLines [][]RenderedElement, ew, pads [][]int, li, n int) int {
+	return layoutLine(allLines[li], ew[li], pads[li], nil, "")[n].end
 }
 
 // TestSmartAlign_Edge_SpreadExactlyMaxGroupPad verifies that 2-line G1
@@ -1263,20 +1199,20 @@ func TestSmartAlign_Edge_SpreadExactlyMaxGroupPad(t *testing.T) {
 	// G1 positions: 4 and 10 (spread=6=maxGroupPad).
 	// maxLinePad=6 → no penalty → effectiveLines=2 → aligns.
 	line0 := []RenderedElement{
-		{Primary: "XX", BgColor: "#a00"}, // width 4
-		{Primary: "YY", BgColor: "#0a0"}, // width 4
+		{Primary: "XX", BgColor: "#aa0000"}, // width 4
+		{Primary: "YY", BgColor: "#00aa00"}, // width 4
 	}
 	line1 := []RenderedElement{
-		{Primary: "XXXXXXXX", BgColor: "#a00"}, // width 10
-		{Primary: "Y", BgColor: "#0a0"},        // width 3
+		{Primary: "XXXXXXXX", BgColor: "#aa0000"}, // width 10
+		{Primary: "Y", BgColor: "#00aa00"},        // width 3
 	}
 	allLines := [][]RenderedElement{line0, line1}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, "", 0)
+	result := SmartAlign(allLines, ew, nil, "", 0)
 	smartAlignInvariants(t, allLines, ew, "", 0, result)
 
-	b0 := g1Boundary(ew, result.Pads, 0)
-	b1 := g1Boundary(ew, result.Pads, 1)
+	b0 := blockBoundary(allLines, ew, result.Pads, 0, 0)
+	b1 := blockBoundary(allLines, ew, result.Pads, 1, 0)
 	if b0 != b1 {
 		t.Errorf("spread=6: G1 should align, got L0=%d L1=%d", b0, b1)
 	}
@@ -1288,20 +1224,20 @@ func TestSmartAlign_Edge_SpreadExceedsMaxGroupPad(t *testing.T) {
 	// G1 positions: 4 and 11 (spread=7>maxGroupPad).
 	// effectiveLines=2-1=1<2 → cluster skipped.
 	line0 := []RenderedElement{
-		{Primary: "XX", BgColor: "#a00"}, // width 4
-		{Primary: "YY", BgColor: "#0a0"}, // width 4
+		{Primary: "XX", BgColor: "#aa0000"}, // width 4
+		{Primary: "YY", BgColor: "#00aa00"}, // width 4
 	}
 	line1 := []RenderedElement{
-		{Primary: "XXXXXXXXX", BgColor: "#a00"}, // width 11
-		{Primary: "Y", BgColor: "#0a0"},         // width 3
+		{Primary: "XXXXXXXXX", BgColor: "#aa0000"}, // width 11
+		{Primary: "Y", BgColor: "#00aa00"},         // width 3
 	}
 	allLines := [][]RenderedElement{line0, line1}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, "", 0)
+	result := SmartAlign(allLines, ew, nil, "", 0)
 	smartAlignInvariants(t, allLines, ew, "", 0, result)
 
-	b0 := g1Boundary(ew, result.Pads, 0)
-	b1 := g1Boundary(ew, result.Pads, 1)
+	b0 := blockBoundary(allLines, ew, result.Pads, 0, 0)
+	b1 := blockBoundary(allLines, ew, result.Pads, 1, 0)
 	if b0 == b1 {
 		t.Errorf("spread=7: G1 should NOT align for 2 lines, but both at %d", b0)
 	}
@@ -1318,25 +1254,25 @@ func TestSmartAlign_Edge_ThreeLinePenaltyStillAligns(t *testing.T) {
 	// G1 positions: 4, 7, 11 (maxLinePad=7>maxGroupPad).
 	// effectiveLines=3-1=2 ≥ 2 → cluster still applied to all 3 lines.
 	line0 := []RenderedElement{
-		{Primary: "XX", BgColor: "#a00"}, // width 4
-		{Primary: "YY", BgColor: "#0a0"}, // width 4
+		{Primary: "XX", BgColor: "#aa0000"}, // width 4
+		{Primary: "YY", BgColor: "#00aa00"}, // width 4
 	}
 	line1 := []RenderedElement{
-		{Primary: "XXXXX", BgColor: "#a00"}, // width 7
-		{Primary: "YY", BgColor: "#0a0"},    // width 4
+		{Primary: "XXXXX", BgColor: "#aa0000"}, // width 7
+		{Primary: "YY", BgColor: "#00aa00"},    // width 4
 	}
 	line2 := []RenderedElement{
-		{Primary: "XXXXXXXXX", BgColor: "#a00"}, // width 11
-		{Primary: "Y", BgColor: "#0a0"},         // width 3
+		{Primary: "XXXXXXXXX", BgColor: "#aa0000"}, // width 11
+		{Primary: "Y", BgColor: "#00aa00"},         // width 3
 	}
 	allLines := [][]RenderedElement{line0, line1, line2}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, "", 0)
+	result := SmartAlign(allLines, ew, nil, "", 0)
 	smartAlignInvariants(t, allLines, ew, "", 0, result)
 
-	b0 := g1Boundary(ew, result.Pads, 0)
-	b1 := g1Boundary(ew, result.Pads, 1)
-	b2 := g1Boundary(ew, result.Pads, 2)
+	b0 := blockBoundary(allLines, ew, result.Pads, 0, 0)
+	b1 := blockBoundary(allLines, ew, result.Pads, 1, 0)
+	b2 := blockBoundary(allLines, ew, result.Pads, 2, 0)
 	if b0 != b1 || b1 != b2 {
 		t.Errorf("3-line penalty: G1 should align all 3, got L0=%d L1=%d L2=%d", b0, b1, b2)
 	}
@@ -1354,24 +1290,24 @@ func TestSmartAlign_Edge_SpreadExactlyMaxAlignSpread(t *testing.T) {
 	// Both candidates have effectiveLines=2; algorithm picks the one with
 	// better cost (3-line includes L2, giving it alignment).
 	line0 := []RenderedElement{
-		{Primary: "XX", BgColor: "#a00"}, // width 4
-		{Primary: "Y", BgColor: "#0a0"},  // width 3
+		{Primary: "XX", BgColor: "#aa0000"}, // width 4
+		{Primary: "Y", BgColor: "#00aa00"},  // width 3
 	}
 	line1 := []RenderedElement{
-		{Primary: "XXXXXXXX", BgColor: "#a00"}, // width 10
-		{Primary: "Y", BgColor: "#0a0"},        // width 3
+		{Primary: "XXXXXXXX", BgColor: "#aa0000"}, // width 10
+		{Primary: "Y", BgColor: "#00aa00"},        // width 3
 	}
 	line2 := []RenderedElement{
-		{Primary: strings.Repeat("X", 18), BgColor: "#a00"}, // width 20
-		{Primary: "Y", BgColor: "#0a0"},                     // width 3
+		{Primary: strings.Repeat("X", 18), BgColor: "#aa0000"}, // width 20
+		{Primary: "Y", BgColor: "#00aa00"},                     // width 3
 	}
 	allLines := [][]RenderedElement{line0, line1, line2}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, "", 0)
+	result := SmartAlign(allLines, ew, nil, "", 0)
 	smartAlignInvariants(t, allLines, ew, "", 0, result)
 
-	b0 := g1Boundary(ew, result.Pads, 0)
-	b1 := g1Boundary(ew, result.Pads, 1)
+	b0 := blockBoundary(allLines, ew, result.Pads, 0, 0)
+	b1 := blockBoundary(allLines, ew, result.Pads, 1, 0)
 	// At minimum, L0 and L1 must align (spread=6 ≤ maxGroupPad).
 	if b0 != b1 {
 		t.Errorf("spread=16: L0 and L1 must align, got L0=%d L1=%d", b0, b1)
@@ -1386,25 +1322,25 @@ func TestSmartAlign_Edge_SpreadExceedsMaxAlignSpread(t *testing.T) {
 	// Window from 4: {4,10} only (21 excluded). Spread=6 → aligned.
 	// L2 alone → no cluster.
 	line0 := []RenderedElement{
-		{Primary: "XX", BgColor: "#a00"}, // width 4
-		{Primary: "Y", BgColor: "#0a0"},  // width 3
+		{Primary: "XX", BgColor: "#aa0000"}, // width 4
+		{Primary: "Y", BgColor: "#00aa00"},  // width 3
 	}
 	line1 := []RenderedElement{
-		{Primary: "XXXXXXXX", BgColor: "#a00"}, // width 10
-		{Primary: "Y", BgColor: "#0a0"},        // width 3
+		{Primary: "XXXXXXXX", BgColor: "#aa0000"}, // width 10
+		{Primary: "Y", BgColor: "#00aa00"},        // width 3
 	}
 	line2 := []RenderedElement{
-		{Primary: strings.Repeat("X", 19), BgColor: "#a00"}, // width 21
-		{Primary: "Y", BgColor: "#0a0"},                     // width 3
+		{Primary: strings.Repeat("X", 19), BgColor: "#aa0000"}, // width 21
+		{Primary: "Y", BgColor: "#00aa00"},                     // width 3
 	}
 	allLines := [][]RenderedElement{line0, line1, line2}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, "", 0)
+	result := SmartAlign(allLines, ew, nil, "", 0)
 	smartAlignInvariants(t, allLines, ew, "", 0, result)
 
-	b0 := g1Boundary(ew, result.Pads, 0)
-	b1 := g1Boundary(ew, result.Pads, 1)
-	b2 := g1Boundary(ew, result.Pads, 2)
+	b0 := blockBoundary(allLines, ew, result.Pads, 0, 0)
+	b1 := blockBoundary(allLines, ew, result.Pads, 1, 0)
+	b2 := blockBoundary(allLines, ew, result.Pads, 2, 0)
 	// L0 and L1 aligned to 10.
 	if b0 != b1 {
 		t.Errorf("spread=17: L0 and L1 should align, got L0=%d L1=%d", b0, b1)
@@ -1426,16 +1362,16 @@ func TestSmartAlign_Edge_G2NaturallyAlignedAfterG1(t *testing.T) {
 	// G1 aligns to 7, L0 gets +2.
 	// G2 adjusted: L0=14+2=16, L1=16. Already equal → zero G2 padding.
 	line0 := []RenderedElement{
-		{Primary: "XXX", BgColor: "#a00"},     // width 5
-		{Primary: "XXXXXXX", BgColor: "#0a0"}, // width 9. G2 pos=5+9=14
+		{Primary: "XXX", BgColor: "#aa0000"},     // width 5
+		{Primary: "XXXXXXX", BgColor: "#00aa00"}, // width 9. G2 pos=5+9=14
 	}
 	line1 := []RenderedElement{
-		{Primary: "XXXXX", BgColor: "#a00"},   // width 7
-		{Primary: "XXXXXXX", BgColor: "#0a0"}, // width 9. G2 pos=7+9=16
+		{Primary: "XXXXX", BgColor: "#aa0000"},   // width 7
+		{Primary: "XXXXXXX", BgColor: "#00aa00"}, // width 9. G2 pos=7+9=16
 	}
 	allLines := [][]RenderedElement{line0, line1}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, "", 0)
+	result := SmartAlign(allLines, ew, nil, "", 0)
 	smartAlignInvariants(t, allLines, ew, "", 0, result)
 
 	// G1: L0 should get +2, L1 should get 0.
@@ -1463,28 +1399,28 @@ func TestSmartAlign_Edge_ComplementaryWidths(t *testing.T) {
 	// G2: L0 adj=14+4=18, L1 adj=14. Target=18. L1+4.
 	// Both levels get +4 on the shorter side. Total widths: 14+4=18 each.
 	line0 := []RenderedElement{
-		{Primary: "XXX", BgColor: "#a00"},     // width 5
-		{Primary: "XXXXXXX", BgColor: "#0a0"}, // width 9
+		{Primary: "XXX", BgColor: "#aa0000"},     // width 5
+		{Primary: "XXXXXXX", BgColor: "#00aa00"}, // width 9
 	}
 	line1 := []RenderedElement{
-		{Primary: "XXXXXXX", BgColor: "#a00"}, // width 9
-		{Primary: "XXX", BgColor: "#0a0"},     // width 5
+		{Primary: "XXXXXXX", BgColor: "#aa0000"}, // width 9
+		{Primary: "XXX", BgColor: "#00aa00"},     // width 5
 	}
 	allLines := [][]RenderedElement{line0, line1}
 	ew := testElemWidths(allLines)
-	result := SmartAlign(allLines, ew, "", 0)
+	result := SmartAlign(allLines, ew, nil, "", 0)
 	smartAlignInvariants(t, allLines, ew, "", 0, result)
 
 	// G1 boundaries aligned.
-	b0 := g1Boundary(ew, result.Pads, 0)
-	b1 := g1Boundary(ew, result.Pads, 1)
+	b0 := blockBoundary(allLines, ew, result.Pads, 0, 0)
+	b1 := blockBoundary(allLines, ew, result.Pads, 1, 0)
 	if b0 != b1 || b0 != 9 {
 		t.Errorf("G1 should align to 9, got L0=%d L1=%d", b0, b1)
 	}
 
 	// G2 boundaries aligned.
-	g2b0 := ew[0][0] + result.Pads[0][0] + ew[0][1] + result.Pads[0][1]
-	g2b1 := ew[1][0] + result.Pads[1][0] + ew[1][1] + result.Pads[1][1]
+	g2b0 := blockBoundary(allLines, ew, result.Pads, 0, 1)
+	g2b1 := blockBoundary(allLines, ew, result.Pads, 1, 1)
 	if g2b0 != g2b1 || g2b0 != 18 {
 		t.Errorf("G2 should align to 18, got L0=%d L1=%d", g2b0, g2b1)
 	}

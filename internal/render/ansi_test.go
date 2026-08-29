@@ -33,53 +33,6 @@ func TestColorize(t *testing.T) {
 	}
 }
 
-func TestRuneWidth_ZeroWidth(t *testing.T) {
-	tests := []struct {
-		name string
-		r    rune
-		want int
-	}{
-		{"zero-width joiner", '\u200D', 0},
-		{"zero-width non-joiner", '\u200C', 0},
-		{"combining acute accent", '\u0301', 0},
-		{"regular ASCII", 'A', 1},
-		{"CJK character", '你', 2},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := runeWidth(tt.r)
-			if got != tt.want {
-				t.Errorf("runeWidth(%U) = %d, want %d", tt.r, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestDisplayWidth(t *testing.T) {
-	tests := []struct {
-		name string
-		s    string
-		want int
-	}{
-		{"ascii", "hello", 5},
-		{"CJK", "你好", 4},
-		{"mixed", "hi你好", 6},
-		{"with ANSI", "\x1b[31mhello\x1b[0m", 5},
-		{"empty", "", 0},
-		{"CJK with ANSI", "\x1b[32m你好\x1b[0m", 4},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := DisplayWidth(tt.s)
-			if got != tt.want {
-				t.Errorf("DisplayWidth(%q) = %d, want %d", tt.s, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestProgressBar(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -107,33 +60,6 @@ func TestProgressBar(t *testing.T) {
 			got := ProgressBar(tt.percent, tt.width)
 			if got != tt.want {
 				t.Errorf("ProgressBar(%d, %d) = %q, want %q", tt.percent, tt.width, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestTruncate(t *testing.T) {
-	tests := []struct {
-		name     string
-		s        string
-		maxWidth int
-		want     string
-	}{
-		{"truncated", "hello world", 8, "hello w…"},
-		{"fits exactly", "hello", 5, "hello"},
-		{"shorter", "hi", 10, "hi"},
-		{"CJK truncation", "你好世界", 5, "你好…"},
-		{"CJK no split", "你好世界", 4, "你…"},
-		{"empty string", "", 5, ""},
-		{"zero width", "hello", 0, ""},
-		{"width 1", "hello", 1, "…"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := Truncate(tt.s, tt.maxWidth)
-			if got != tt.want {
-				t.Errorf("Truncate(%q, %d) = %q, want %q", tt.s, tt.maxWidth, got, tt.want)
 			}
 		})
 	}
@@ -187,26 +113,37 @@ func TestColorizeBlock(t *testing.T) {
 	}
 }
 
-func TestStripANSI(t *testing.T) {
-	tests := []struct {
-		name string
-		s    string
-		want string
-	}{
-		{"colored text", "\x1b[31mhello\x1b[0m", "hello"},
-		{"bold text", "\x1b[1mworld\x1b[0m", "world"},
-		{"no ANSI", "plain", "plain"},
-		{"empty", "", ""},
-		{"multiple escapes", "\x1b[1m\x1b[31mhi\x1b[0m", "hi"},
-		{"256 color", "\x1b[38;5;123mtest\x1b[0m", "test"},
+func TestHyperlink(t *testing.T) {
+	link := Hyperlink("PR #42", "https://github.com/o/r/pull/42")
+	want := "\x1b]8;;https://github.com/o/r/pull/42\x1b\\PR #42\x1b]8;;\x1b\\"
+	if link != want {
+		t.Errorf("Hyperlink = %q, want %q", link, want)
 	}
+	if got := DisplayWidth(link); got != 6 {
+		t.Errorf("DisplayWidth(link) = %d, want 6 (the label only)", got)
+	}
+	if got := StripANSI(link); got != "PR #42" {
+		t.Errorf("StripANSI(link) = %q, want %q", got, "PR #42")
+	}
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := StripANSI(tt.s)
-			if got != tt.want {
-				t.Errorf("StripANSI(%q) = %q, want %q", tt.s, got, tt.want)
-			}
-		})
+func TestHyperlink_Degenerate(t *testing.T) {
+	if got := Hyperlink("PR #42", ""); got != "PR #42" {
+		t.Errorf("no url should return text unchanged, got %q", got)
+	}
+	if got := Hyperlink("", "https://x"); got != "" {
+		t.Errorf("no text should return text unchanged, got %q", got)
+	}
+}
+
+// A URL carrying control bytes must not be able to terminate the OSC sequence
+// early and spill the rest of the URL onto the status line as visible text.
+func TestHyperlink_StripsControlBytes(t *testing.T) {
+	link := Hyperlink("x", "https://e.io/\x07evil\x1b\\more")
+	if got := DisplayWidth(link); got != 1 {
+		t.Errorf("DisplayWidth = %d, want 1; sequence leaked visible text: %q", got, link)
+	}
+	if got := StripANSI(link); got != "x" {
+		t.Errorf("StripANSI = %q, want %q", got, "x")
 	}
 }

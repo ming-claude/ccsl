@@ -146,12 +146,12 @@ func TestRenderLine_ColorApplied(t *testing.T) {
 func TestRenderAllLines_BlockTheme_UniformWidth(t *testing.T) {
 	lines := [][]RenderedElement{
 		{
-			{Primary: "ABCDE", Color: "#fff", BgColor: "#a00", Priority: 10},
-			{Primary: "XY", Color: "#fff", BgColor: "#0a0", Priority: 8},
+			{Primary: "ABCDE", Color: "#ffffff", BgColor: "#aa0000", Priority: 10},
+			{Primary: "XY", Color: "#ffffff", BgColor: "#00aa00", Priority: 8},
 		},
 		{
-			{Primary: "AB", Color: "#fff", BgColor: "#a00", Priority: 10},
-			{Primary: "XYZW", Color: "#fff", BgColor: "#0a0", Priority: 8},
+			{Primary: "AB", Color: "#ffffff", BgColor: "#aa0000", Priority: 10},
+			{Primary: "XYZW", Color: "#ffffff", BgColor: "#00aa00", Priority: 8},
 		},
 	}
 	result, _ := RenderAllLines(lines, " ", 0)
@@ -200,7 +200,7 @@ func TestRenderAllLines_PlainTheme_Unchanged(t *testing.T) {
 func TestRenderAllLines_SingleLine(t *testing.T) {
 	lines := [][]RenderedElement{
 		{
-			{Primary: "test", Color: "#fff", BgColor: "#a00", Priority: 10},
+			{Primary: "test", Color: "#ffffff", BgColor: "#aa0000", Priority: 10},
 		},
 	}
 	result, _ := RenderAllLines(lines, " ", 0)
@@ -218,12 +218,12 @@ func TestRenderAllLines_SingleLine(t *testing.T) {
 func TestRenderAllLines_MaxWidthRespected(t *testing.T) {
 	lines := [][]RenderedElement{
 		{
-			{Primary: "ABCDEFGH", Color: "#fff", BgColor: "#a00", Priority: 10},
-			{Primary: "XY", Color: "#fff", BgColor: "#0a0", Priority: 8},
+			{Primary: "ABCDEFGH", Color: "#ffffff", BgColor: "#aa0000", Priority: 10},
+			{Primary: "XY", Color: "#ffffff", BgColor: "#00aa00", Priority: 8},
 		},
 		{
-			{Primary: "A", Color: "#fff", BgColor: "#a00", Priority: 10},
-			{Primary: "B", Color: "#fff", BgColor: "#0a0", Priority: 8},
+			{Primary: "A", Color: "#ffffff", BgColor: "#aa0000", Priority: 10},
+			{Primary: "B", Color: "#ffffff", BgColor: "#00aa00", Priority: 8},
 		},
 	}
 	maxW := 20
@@ -232,6 +232,191 @@ func TestRenderAllLines_MaxWidthRespected(t *testing.T) {
 		w := DisplayWidth(StripANSI(line))
 		if w > maxW {
 			t.Errorf("line %d width %d exceeds maxWidth %d", i, w, maxW)
+		}
+	}
+}
+
+// blockElem is a block-themed element with a renderable background.
+func blockElem(text string, priority int) RenderedElement {
+	return RenderedElement{Primary: text, Color: "#282c34", BgColor: "#c678dd", Priority: priority}
+}
+
+// The width the budget reasons about must be the width the assembler emits.
+// Three models used to disagree here by up to six columns, spending budget on
+// separators the assembler never writes between merged same-background
+// elements.
+func TestLineWidth_MatchesAssembledOutput(t *testing.T) {
+	cases := []struct {
+		name  string
+		elems []RenderedElement
+		sep   string
+	}{
+		{"merged same background", []RenderedElement{
+			blockElem("aa", 5), blockElem("bb", 5), blockElem("cc", 5),
+		}, " │ "},
+		{"alternating backgrounds", []RenderedElement{
+			blockElem("aa", 5),
+			{Primary: "bb", Color: "#282c34", BgColor: "#98c379", Priority: 5},
+			blockElem("cc", 5),
+		}, " │ "},
+		{"plain text", []RenderedElement{
+			{Primary: "aa", Priority: 5}, {Primary: "bb", Priority: 5},
+		}, " | "},
+		{"mixed block and plain", []RenderedElement{
+			blockElem("aa", 5), {Primary: "bb", Priority: 5}, blockElem("cc", 5),
+		}, " "},
+		{"custom separator", []RenderedElement{
+			{Primary: "aa", SeparatorAfter: " -> ", Priority: 5}, {Primary: "bb", Priority: 5},
+		}, " | "},
+		{"progress bar keeps its track", []RenderedElement{
+			blockElem(ProgressBar(20, 10), 5), blockElem("20%", 5),
+		}, " "},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b := budgetLine(tc.elems, tc.sep, 0)
+			want := lineWidth(tc.elems, b.widths, nil, b.visible, tc.sep)
+			got := DisplayWidth(RenderLine(tc.elems, tc.sep, 0))
+			if got != want {
+				t.Errorf("assembled width %d, budget model said %d", got, want)
+			}
+		})
+	}
+}
+
+// Three same-background elements assemble into one block with two-space glue
+// and no separators, which is six columns narrower than a separator between
+// every pair.
+func TestRenderLine_MergedBlockDropsSeparators(t *testing.T) {
+	elems := []RenderedElement{blockElem("aa", 5), blockElem("bb", 5), blockElem("cc", 5)}
+	got := RenderLine(elems, " │ ", 0)
+	if w := DisplayWidth(got); w != 12 {
+		t.Errorf("width %d, want 12: %q", w, StripANSI(got))
+	}
+	if text := StripANSI(got); text != " aa  bb  cc " {
+		t.Errorf("visible text %q, want %q", text, " aa  bb  cc ")
+	}
+}
+
+// A block render must not overshoot the budget by ColorizeBlock's two padding
+// columns, which used to happen on every truncating block render.
+func TestRenderLine_BlockTruncationRespectsBudget(t *testing.T) {
+	elems := []RenderedElement{
+		blockElem("Opus 4.6", 10),
+		{Primary: "/very/long/path/to/a/directory", Color: "#282c34", BgColor: "#3c404d",
+			Priority: 2, IsVariable: true, MinWidth: 6},
+	}
+	for _, maxWidth := range []int{14, 16, 20, 24, 30} {
+		got := RenderLine(elems, " ", maxWidth)
+		if w := DisplayWidth(got); w > maxWidth {
+			t.Errorf("maxWidth %d: width %d, output %q", maxWidth, w, got)
+		}
+		if !strings.HasSuffix(got, reset) {
+			t.Errorf("maxWidth %d: line does not end with a reset: %q", maxWidth, got)
+		}
+	}
+}
+
+// A line whose most important element alone exceeds the budget must degrade to
+// a truncated element, never to nothing.
+func TestRenderLine_NeverBlanksOversizedElement(t *testing.T) {
+	elems := []RenderedElement{
+		blockElem("Opus 4.7 (1M | xhigh)", 10),
+		{Primary: "extra", Priority: 1},
+	}
+	for maxWidth := 3; maxWidth <= 25; maxWidth++ {
+		got := RenderLine(elems, " ", maxWidth)
+		if strings.TrimSpace(StripANSI(got)) == "" {
+			t.Fatalf("maxWidth %d rendered nothing", maxWidth)
+		}
+		if w := DisplayWidth(got); w > maxWidth {
+			t.Errorf("maxWidth %d: width %d, output %q", maxWidth, w, got)
+		}
+	}
+}
+
+// Assembly must not reconstruct element text by stripping and trimming the
+// colorized string: a progress bar's unfilled track is trailing spaces, and an
+// inline hyperlink is an escape sequence. Both used to be deleted.
+func TestRenderLine_PreservesTrackAndLink(t *testing.T) {
+	bar := ProgressBar(20, 10)
+	elems := []RenderedElement{
+		blockElem(bar, 10),
+		blockElem(Hyperlink("PR #42", "https://github.com/o/r/pull/42"), 8),
+	}
+	got := RenderLine(elems, " ", 0)
+	if !strings.Contains(got, bar) {
+		t.Errorf("progress bar track was mangled: %q", StripANSI(got))
+	}
+	if !strings.Contains(got, "https://github.com/o/r/pull/42") {
+		t.Errorf("hyperlink was stripped: %q", got)
+	}
+	// One merged block: 2 inset + 10 bar + 2 glue + 6 label.
+	if w := DisplayWidth(got); w != 20 {
+		t.Errorf("width %d, want 20", w)
+	}
+}
+
+// An element with nothing to render must not leave an empty coloured block or
+// a dangling separator behind.
+func TestRenderLine_SkipsEmptyElements(t *testing.T) {
+	elems := []RenderedElement{
+		blockElem("", 10),
+		{Primary: "value", Color: "#282c34", BgColor: "#98c379", Priority: 8},
+	}
+	got := RenderLine(elems, " │ ", 0)
+	if text := StripANSI(got); text != " value " {
+		t.Errorf("visible text %q, want %q", text, " value ")
+	}
+}
+
+// Claude Code deletes empty lines from our output, so emitting one would shift
+// every row below it up.
+func TestRenderAllLines_DropsBlankLines(t *testing.T) {
+	lines := [][]RenderedElement{
+		{blockElem("first", 10)},
+		{},
+		{{Primary: "", Priority: 5}},
+		{blockElem("last", 10)},
+	}
+	result, _ := RenderAllLines(lines, " ", 0)
+	if len(result) != 2 {
+		t.Fatalf("expected 2 rendered lines, got %d: %q", len(result), result)
+	}
+	if !strings.Contains(result[0], "first") || !strings.Contains(result[1], "last") {
+		t.Errorf("wrong lines survived: %q", result)
+	}
+}
+
+// Every line must respect the budget across the whole width range, with the
+// alignment padding and trailing fill included.
+func TestRenderAllLines_WidthBudgetHolds(t *testing.T) {
+	lines := [][]RenderedElement{
+		{
+			blockElem("Opus 4.6", 10),
+			{Primary: "~/src/github.com/o/r", Color: "#282c34", BgColor: "#3c404d",
+				Priority: 6, IsVariable: true, MinWidth: 8},
+			{Primary: "main", Color: "#282c34", BgColor: "#98c379", Priority: 8},
+		},
+		{
+			{Primary: ProgressBar(78, 10) + " 78%", Color: "#282c34", BgColor: "#283d60", Priority: 10},
+			{Primary: "12.3k", Color: "#282c34", BgColor: "#1e4545", Priority: 6},
+			{Primary: "$0.42", Color: "#282c34", BgColor: "#4a3818", Priority: 8},
+		},
+	}
+	for maxWidth := 10; maxWidth <= 80; maxWidth++ {
+		result, _ := RenderAllLines(lines, " ", maxWidth)
+		if len(result) == 0 {
+			t.Fatalf("maxWidth %d produced no output at all", maxWidth)
+		}
+		for i, line := range result {
+			if w := DisplayWidth(line); w > maxWidth {
+				t.Errorf("maxWidth %d: line %d width %d: %q", maxWidth, i, w, line)
+			}
+			if !strings.HasSuffix(line, reset) {
+				t.Errorf("maxWidth %d: line %d leaves styling open: %q", maxWidth, i, line)
+			}
 		}
 	}
 }

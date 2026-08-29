@@ -21,10 +21,7 @@ func TestTokensGroup_FullRender(t *testing.T) {
 	}
 
 	g := &TokensGroup{}
-	out, err := g.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := g.Render(ctx)
 	if out == nil {
 		t.Fatal("expected non-nil output")
 	}
@@ -48,10 +45,7 @@ func TestTokensGroup_NilTranscript(t *testing.T) {
 	}
 
 	g := &TokensGroup{}
-	out, err := g.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := g.Render(ctx)
 	if out != nil {
 		t.Fatalf("expected nil output, got %+v", out)
 	}

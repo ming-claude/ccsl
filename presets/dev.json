@@ -2,9 +2,9 @@
   "lines": [
     ["model", "context", "tokens", "cost"],
     ["usage_5hour", "usage_weekly"],
-    ["git", "diff"],
+    ["repo", "git", "pr", "diff"],
     ["activity"],
     ["live"]
   ],
-  "disabled": []
+  "disabled": ["git.worktree", "context.length"]
 }

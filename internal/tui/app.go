@@ -94,7 +94,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	// Delegate to active view.
 	view := m.activeView()
-	newView, cmd, action := view.Update(msg, m.cfg)
+	newView, cmd, action := view.Update(msg)
 	m.stack[len(m.stack)-1] = newView
 
 	switch action {
@@ -133,7 +133,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.dirty = true
 				menu.refresh(m.cfg)
 			case 4:
-				m.pushView(newInstallView())
+				m.pushView(newInstallView(m.cfg))
 			}
 		}
 	}

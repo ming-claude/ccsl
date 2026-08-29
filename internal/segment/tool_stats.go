@@ -9,17 +9,12 @@ import (
 // ToolStatsSegment displays per-tool invocation counts, sorted by frequency.
 type ToolStatsSegment struct{}
 
-func (s *ToolStatsSegment) Name() string         { return "tool_stats" }
-func (s *ToolStatsSegment) DefaultTitle() string { return "" }
-func (s *ToolStatsSegment) DefaultIcon(m StyleMode) string {
-	return resolveIcon("tool_stats", m)
-}
-func (s *ToolStatsSegment) DefaultPriority() int { return 4 }
+func (s *ToolStatsSegment) Name() string { return "tool_stats" }
 
-func (s *ToolStatsSegment) Render(ctx *RenderContext) (*SegmentOutput, error) {
+func (s *ToolStatsSegment) Render(ctx *RenderContext) *SegmentOutput {
 	td := ctx.Transcript
 	if td == nil || len(td.ToolStats) == 0 {
-		return nil, nil
+		return nil
 	}
 
 	type entry struct {
@@ -43,5 +38,5 @@ func (s *ToolStatsSegment) Render(ctx *RenderContext) (*SegmentOutput, error) {
 		parts[i] = fmt.Sprintf("%s \u00d7%d", e.Name, e.Count)
 	}
 
-	return &SegmentOutput{Primary: strings.Join(parts, "  ")}, nil
+	return &SegmentOutput{Primary: strings.Join(parts, "  ")}
 }

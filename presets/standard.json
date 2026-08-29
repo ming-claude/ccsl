@@ -1,8 +1,12 @@
 {
   "lines": [
-    ["model", "cwd", "git"],
+    ["model", "cwd", "git", "pr"],
     ["context", "tokens", "cost"],
     ["usage_5hour", "usage_weekly", "version", "clock"]
   ],
-  "disabled": []
+  "disabled": [
+    "git.worktree_name",
+    "context.compact_headroom",
+    "tokens.thinking_tokens"
+  ]
 }

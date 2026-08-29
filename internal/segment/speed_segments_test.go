@@ -18,10 +18,7 @@ func TestOutputSpeed_FromStdin(t *testing.T) {
 			},
 		},
 	}
-	out, err := seg.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := seg.Render(ctx)
 	if out == nil {
 		t.Fatal("expected non-nil output")
 	}
@@ -44,10 +41,7 @@ func TestOutputSpeed_NoData(t *testing.T) {
 			},
 		},
 	}
-	out, err := seg.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := seg.Render(ctx)
 	if out != nil {
 		t.Fatalf("expected nil output (no duration), got %+v", out)
 	}

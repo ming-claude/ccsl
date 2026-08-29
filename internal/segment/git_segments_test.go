@@ -16,10 +16,7 @@ func TestGitBranch(t *testing.T) {
 			Behind:    0,
 		},
 	}
-	out, err := seg.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := seg.Render(ctx)
 	if out == nil {
 		t.Fatal("expected non-nil output")
 	}
@@ -34,10 +31,7 @@ func TestGitBranch(t *testing.T) {
 func TestGitBranch_NilGit(t *testing.T) {
 	seg := &GitBranchSegment{}
 	ctx := &RenderContext{Git: nil}
-	out, err := seg.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := seg.Render(ctx)
 	if out != nil {
 		t.Fatalf("expected nil output, got %+v", out)
 	}
@@ -48,10 +42,7 @@ func TestGitChanges_Clean(t *testing.T) {
 	ctx := &RenderContext{
 		Git: &git.GitData{IsClean: true},
 	}
-	out, err := seg.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := seg.Render(ctx)
 	if out != nil {
 		t.Fatalf("expected nil output for clean repo, got %+v", out)
 	}
@@ -65,10 +56,7 @@ func TestGitChanges_Dirty(t *testing.T) {
 			Modified: 3,
 		},
 	}
-	out, err := seg.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := seg.Render(ctx)
 	if out == nil {
 		t.Fatal("expected non-nil output")
 	}

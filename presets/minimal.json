@@ -1,4 +1,15 @@
 {
   "lines": [["model", "context", "cost", "git"]],
-  "disabled": ["git.changes", "git.insertions", "git.deletions", "git.worktree", "context.length", "context.pct"]
+  "disabled": [
+    "model.fast_mode",
+    "model.thinking",
+    "git.changes",
+    "git.insertions",
+    "git.deletions",
+    "git.worktree",
+    "git.worktree_name",
+    "context.length",
+    "context.pct",
+    "context.compact_headroom"
+  ]
 }

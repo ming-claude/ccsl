@@ -1,0 +1,24 @@
+{
+  "variant": "non-block",
+  "separator": " │ ",
+  "colors": {
+    "model": "#6c71c4",
+    "git": "#859900",
+    "pr": "#859900",
+    "context": "#268bd2",
+    "tokens": "#2aa198",
+    "cost": "#b58900",
+    "usage_5hour": "#cb4b16",
+    "usage_weekly": "#268bd2",
+    "version": "#93a1a1",
+    "session": "#6c71c4",
+    "speed": "#2aa198",
+    "diff": "#657b83",
+    "activity": "#859900",
+    "live": "#cb4b16",
+    "cwd": "#657b83",
+    "repo": "#657b83",
+    "env": "#93a1a1",
+    "clock": "#2aa198"
+  }
+}

@@ -19,10 +19,7 @@ func TestDiffGroup_FullRender(t *testing.T) {
 	}
 
 	g := &DiffGroup{}
-	out, err := g.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := g.Render(ctx)
 	if out == nil {
 		t.Fatal("expected non-nil output")
 	}
@@ -41,10 +38,7 @@ func TestDiffGroup_NilGitData(t *testing.T) {
 	}
 
 	g := &DiffGroup{}
-	out, err := g.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := g.Render(ctx)
 	if out != nil {
 		t.Fatalf("expected nil output, got %+v", out)
 	}

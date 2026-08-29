@@ -2,6 +2,7 @@ package tui
 
 import (
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -19,6 +20,9 @@ import (
 // mockRenderContext builds a RenderContext with representative mock data
 // so the preview uses the real segment Render() pipeline.
 func mockRenderContext() *segment.RenderContext {
+	now := time.Now()
+	usedPct := 42
+
 	return &segment.RenderContext{
 		Stdin: &input.StdinData{
 			CWD:         "/home/user/projects/my-app",
@@ -32,7 +36,7 @@ func mockRenderContext() *segment.RenderContext {
 				TotalInputTokens:  52000,
 				TotalOutputTokens: 8000,
 				ContextWindowSize: 1000000,
-				UsedPercentage:    42,
+				UsedPercentage:    &usedPct,
 				CurrentUsage: &input.CurrentUsage{
 					InputTokens:              18000,
 					OutputTokens:             4000,
@@ -50,9 +54,11 @@ func mockRenderContext() *segment.RenderContext {
 			RateLimits: &input.RateLimits{
 				FiveHour: &input.RateLimit{
 					UsedPercentage: 35,
+					ResetsAt:       now.Add(2 * time.Hour).Unix(),
 				},
 				SevenDay: &input.RateLimit{
 					UsedPercentage: 18,
+					ResetsAt:       now.Add(72 * time.Hour).Unix(),
 				},
 			},
 			Vim:         &input.VimInfo{Mode: "NORMAL"},
@@ -69,16 +75,24 @@ func mockRenderContext() *segment.RenderContext {
 			Deletions:  38,
 		},
 		Transcript: &transcript.TranscriptData{
+			// A recent response keeps the rate-limit cells out of their
+			// stale state, which is what a user comparing themes wants to see.
+			LastResponseTime: now,
+			LastUserTime:     now,
+			PermissionMode:   "acceptEdits",
 			ActiveTools: []transcript.ToolInfo{
 				{Name: "Bash", Context: "go test ./..."},
 			},
 			CompletedTools: 14,
 			ToolStats:      map[string]int{"Bash": 8, "Read": 4, "Edit": 2},
-			ActiveAgents:   nil,
-			AgentStats:     3,
-			Todos:          []transcript.TodoItem{{Subject: "Fix preview", Status: "completed"}},
-			TodoCompleted:  3,
 			Skills:         []string{"commit", "plan"},
+			Tasks: []transcript.Task{
+				{Subject: "Read the audit", Status: "completed"},
+				{Subject: "Migrate the views", Status: "completed"},
+				{Subject: "Fix the preview", Status: "completed"},
+				{Subject: "Merge install settings", ActiveForm: "Merging install settings", Status: "in_progress"},
+			},
+			TasksDone: 3,
 			UsageStats: transcript.UsageStats{
 				InputTokens:              48000,
 				OutputTokens:             5790,
@@ -86,6 +100,7 @@ func mockRenderContext() *segment.RenderContext {
 				CacheReadInputTokens:     361000,
 			},
 		},
+		Subagents: transcript.SubagentStats{Running: 2, Done: 1},
 		NpmVersion: &npm.VersionInfo{
 			Latest:     "1.0.38",
 			HasUpdate:  true,
@@ -114,14 +129,11 @@ func buildPreview(cfg *config.Config, width int) []string {
 	ctx := mockRenderContext()
 	ctx.Style = styleMode
 	ctx.Disabled = cfg.Disabled
+	ctx.TermWidth = width
 
-	allElements := pipeline.BuildElements(cfg.Lines, registry, ctx, cfg.ThemeColors, styleMode)
+	allElements := pipeline.BuildElements(cfg.Lines, registry, ctx, cfg, styleMode)
 
-	maxWidth := width
-	if maxWidth <= 0 {
-		maxWidth = 0
-	}
-	lines, _ := render.RenderAllLines(allElements, sep, maxWidth)
+	lines, _ := render.RenderAllLines(allElements, sep, width)
 	return lines
 }
 

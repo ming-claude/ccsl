@@ -1,11 +1,37 @@
 {
   "lines": [
-    ["model", "cwd", "git"],
-    ["context", "tokens", "cost"],
-    ["usage_5hour", "usage_weekly", "version", "clock"],
-    ["session", "env", "speed", "diff"],
-    ["activity"],
-    ["live"]
+    [
+      "model",
+      "repo",
+      "git",
+      "pr"
+    ],
+    [
+      "context",
+      "tokens",
+      "cost"
+    ],
+    [
+      "usage_5hour",
+      "usage_weekly",
+      "version",
+      "clock"
+    ],
+    [
+      "session",
+      "cwd",
+      "env",
+      "speed",
+      "diff"
+    ],
+    [
+      "activity"
+    ],
+    [
+      "live"
+    ]
   ],
-  "disabled": []
+  "disabled": [
+    "git.worktree"
+  ]
 }

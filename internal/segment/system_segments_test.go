@@ -6,23 +6,23 @@ import (
 
 func TestTerminalWidth(t *testing.T) {
 	seg := &TerminalWidthSegment{}
-	ctx := &RenderContext{}
-	out, err := seg.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+
+	if out := seg.Render(&RenderContext{TermWidth: 120}); out == nil || out.Primary != "120" {
+		t.Errorf("got %+v, want Primary %q", out, "120")
 	}
-	if out == nil {
-		t.Fatal("expected non-nil output")
+	// Unknown width: the renderer never probed one, so there is nothing to report.
+	if out := seg.Render(&RenderContext{}); out != nil {
+		t.Errorf("expected nil output for unknown width, got %+v", out)
 	}
-	// Should be a number (possibly "80" default in CI)
-	if out.Primary == "" {
-		t.Error("expected non-empty Primary")
+}
+
+func TestMemoryUsage(t *testing.T) {
+	seg := &MemoryUsageSegment{}
+
+	if out := seg.Render(&RenderContext{MemoryPct: "42%"}); out == nil || out.Primary != "42%" {
+		t.Errorf("got %+v, want Primary %q", out, "42%")
 	}
-	// Verify it's a valid number string
-	for _, c := range out.Primary {
-		if c < '0' || c > '9' {
-			t.Errorf("expected numeric string, got %q", out.Primary)
-			break
-		}
+	if out := seg.Render(&RenderContext{}); out != nil {
+		t.Errorf("expected nil output without a reading, got %+v", out)
 	}
 }

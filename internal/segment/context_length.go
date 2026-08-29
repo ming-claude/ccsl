@@ -1,29 +1,24 @@
 package segment
 
-// ContextLengthSegment displays context usage as "Xk/Yk" (current/total tokens in thousands).
+// ContextLengthSegment displays context occupancy as "Xk/Yk" (current/window).
 type ContextLengthSegment struct{}
 
-func (s *ContextLengthSegment) Name() string         { return "context_length" }
-func (s *ContextLengthSegment) DefaultTitle() string { return "" }
-func (s *ContextLengthSegment) DefaultIcon(m StyleMode) string {
-	return resolveIcon("context_length", m)
-}
-func (s *ContextLengthSegment) DefaultPriority() int { return 4 }
+func (s *ContextLengthSegment) Name() string { return "context_length" }
 
-func (s *ContextLengthSegment) Render(ctx *RenderContext) (*SegmentOutput, error) {
+func (s *ContextLengthSegment) Render(ctx *RenderContext) *SegmentOutput {
 	stdin := ctx.Stdin
 	if stdin == nil || stdin.ContextWindow == nil {
-		return nil, nil
+		return nil
 	}
 	cw := stdin.ContextWindow
-	var current int
-	if cu := cw.CurrentUsage; cu != nil {
-		current = cu.InputTokens + cu.OutputTokens + cu.CacheCreationInputTokens + cu.CacheReadInputTokens
-	} else {
-		current = cw.TotalInputTokens + cw.TotalOutputTokens
+	// current_usage is null until the first API response and again after
+	// /compact. The session-wide total_* counters are not a substitute: they
+	// only grow and are unrelated to how full the window is.
+	current, ok := cw.InputTokens()
+	if !ok || cw.ContextWindowSize <= 0 {
+		return nil
 	}
-	total := cw.ContextWindowSize
 	return &SegmentOutput{
-		Primary: formatTokens(current) + "/" + formatTokens(total),
-	}, nil
+		Primary: formatTokens(current) + "/" + formatTokens(cw.ContextWindowSize),
+	}
 }

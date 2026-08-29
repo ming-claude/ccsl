@@ -14,17 +14,15 @@ func TestBuildElements_StandardPreset(t *testing.T) {
 		t.Fatalf("LoadPreset: %v", err)
 	}
 
-	theme, err := config.LoadTheme("catppuccin-block")
-	if err != nil {
-		t.Fatalf("LoadTheme: %v", err)
-	}
+	t.Setenv("COLORTERM", "truecolor")
+	cfg := config.Resolve(&config.UserConfig{Theme: "catppuccin-block"})
 
 	registry := segment.DefaultRegistry()
 	ctx := &segment.RenderContext{
 		Style: segment.StyleNerdFont,
 	}
 
-	elements := BuildElements(preset.Lines, registry, ctx, theme.Colors, segment.StyleNerdFont)
+	elements := BuildElements(preset.Lines, registry, ctx, cfg, segment.StyleNerdFont)
 
 	if len(elements) != len(preset.Lines) {
 		t.Errorf("expected %d lines of elements, got %d", len(preset.Lines), len(elements))
@@ -41,13 +39,13 @@ func TestBuildElements_DisabledGroup(t *testing.T) {
 		Style:    segment.StyleNerdFont,
 		Disabled: map[string]bool{"git": true},
 	}
-	themeColors := map[string]config.SegmentColor{
+	cfg := &config.Config{ThemeColors: map[string]config.SegmentColor{
 		"model": {Fg: "#d4a6f5", Bg: "#503368"},
 		"git":   {Fg: "#98d885", Bg: "#2d4530"},
 		"cwd":   {Fg: "#b0b8c8", Bg: "#3c404d"},
-	}
+	}}
 
-	elements := BuildElements(lines, registry, ctx, themeColors, segment.StyleNerdFont)
+	elements := BuildElements(lines, registry, ctx, cfg, segment.StyleNerdFont)
 
 	if len(elements) != 1 {
 		t.Fatalf("expected 1 line, got %d", len(elements))

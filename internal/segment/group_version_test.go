@@ -103,10 +103,7 @@ func TestVersionGroup_Render(t *testing.T) {
 	g := &VersionGroup{}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			out, err := g.Render(tt.ctx)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			out := g.Render(tt.ctx)
 			if !tt.wantOk {
 				if out != nil {
 					t.Fatalf("expected nil output, got %+v", out)

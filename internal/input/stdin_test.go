@@ -72,8 +72,8 @@ func TestReadStdin_ValidJSON(t *testing.T) {
 	if got.ContextWindow == nil {
 		t.Fatal("ContextWindow is nil")
 	}
-	if got.ContextWindow.UsedPercentage != 3 {
-		t.Errorf("ContextWindow.UsedPercentage = %d, want 3", got.ContextWindow.UsedPercentage)
+	if got.ContextWindow.UsedPercentage == nil || *got.ContextWindow.UsedPercentage != 3 {
+		t.Errorf("ContextWindow.UsedPercentage = %v, want 3", got.ContextWindow.UsedPercentage)
 	}
 	if got.ContextWindow.CurrentUsage == nil {
 		t.Fatal("ContextWindow.CurrentUsage is nil")

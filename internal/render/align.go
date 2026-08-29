@@ -29,25 +29,69 @@ type boundary struct {
 	position    int // cumulative display position after this block
 }
 
+// colorBlock groups consecutive visible element indices that share the same
+// background color. Elements without a BgColor each form their own block with
+// bgColor == "".
+type colorBlock struct {
+	indices []int
+	bgColor string
+}
+
+// blockBg returns the background color an element is actually painted with:
+// empty when it has none or names a color that cannot be rendered, in which
+// case ColorizeBlock falls back to foreground-only and adds no inset.
+func blockBg(e RenderedElement) string {
+	if colorCode(e.BgColor, true) == "" {
+		return ""
+	}
+	return e.BgColor
+}
+
+// mergeSameColorBlocks groups consecutive visible elements that share the same
+// renderable BgColor into one colorBlock, matching what assemble emits.
+// Elements without a background each form their own block. A hidden element
+// separates its neighbours: they are drawn as two blocks with a separator
+// between them, not merged. visible may be nil, meaning every element is shown.
+func mergeSameColorBlocks(elements []RenderedElement, visible []bool) []colorBlock {
+	var blocks []colorBlock
+	open := false // the last block can still absorb a same-color neighbour
+
+	for i, e := range elements {
+		if visible != nil && !visible[i] {
+			open = false
+			continue
+		}
+		bg := blockBg(e)
+		if bg != "" && open && blocks[len(blocks)-1].bgColor == bg {
+			last := &blocks[len(blocks)-1]
+			last.indices = append(last.indices, i)
+			continue
+		}
+		blocks = append(blocks, colorBlock{indices: []int{i}, bgColor: bg})
+		open = true
+	}
+
+	return blocks
+}
+
 // SmartAlign computes per-element trailing padding to align colored block
-// boundaries across multiple lines. elemWidths[li][ei] carries the actual
-// post-budget display width of each element (including block padding for
-// colored elements). defaultSep is the separator string between blocks
-// (used for accurate position calculation). maxWidth is the terminal width
-// limit (0 = unlimited).
+// boundaries across multiple lines. elemWidths[li][ei] is the raw display
+// width of each element's text after budgeting; block insets, merge glue and
+// separators are added by layoutLine, the shared width authority. visible
+// carries each line's post-budget visibility mask (nil = everything visible).
+// maxWidth is the terminal width limit (0 = unlimited).
 //
 // Algorithm:
 //  1. Build all-zero padding result.
 //  2. Single line or empty → return zeros.
-//  3. For each line, iterate through color blocks, accumulate position
-//     (including separator widths between blocks).
-//     Record boundary after each block that has a BgColor.
+//  3. Lay each line out into colour blocks and record a boundary at the end of
+//     every painted block.
 //  4. Sort boundaries by position ascending.
 //  5. Greedy loop (merged clustering + apply): repeatedly pick the window
 //     (position span ≤ maxAlignSpread) covering the most distinct lines;
 //     break ties by lowest variance (P2.1) then lowest total padding (P2.2).
 //     After picking, immediately apply padding and update running state.
-func SmartAlign(allLines [][]RenderedElement, elemWidths [][]int, defaultSep string, maxWidth int) AlignResult {
+func SmartAlign(allLines [][]RenderedElement, elemWidths [][]int, visible [][]bool, defaultSep string, maxWidth int) AlignResult {
 	// Step 1: initialise result.
 	pads := make([][]int, len(allLines))
 	for i, line := range allLines {
@@ -66,7 +110,7 @@ func SmartAlign(allLines [][]RenderedElement, elemWidths [][]int, defaultSep str
 	nonBlockMode := true
 	for _, line := range allLines {
 		for _, e := range line {
-			if e.BgColor != "" {
+			if blockBg(e) != "" {
 				nonBlockMode = false
 				break
 			}
@@ -88,46 +132,21 @@ func SmartAlign(allLines [][]RenderedElement, elemWidths [][]int, defaultSep str
 	}
 
 	for li, line := range allLines {
-		allVisible := make([]bool, len(line))
-		for i := range allVisible {
-			allVisible[i] = true
-		}
-		blocks := mergeSameColorBlocks(line, allVisible)
-
-		pos := 0
 		groupIdx := 0
-		for bi, blk := range blocks {
-			// Add separator width from previous block.
-			if bi > 0 {
-				prevBlk := blocks[bi-1]
-				lastPrevIdx := prevBlk.indices[len(prevBlk.indices)-1]
-				sep := defaultSep
-				if line[lastPrevIdx].SeparatorAfter != "" {
-					sep = line[lastPrevIdx].SeparatorAfter
-				}
-				pos += DisplayWidth(sep)
+		for _, blk := range layoutLine(line, elemWidths[li], nil, lineVisible(visible, li), defaultSep) {
+			lineWidths[li] = blk.end
+			if blk.bgColor == "" && !nonBlockMode {
+				continue
 			}
-
-			// Compute block width from elemWidths.
-			blockWidth := 0
-			for _, idx := range blk.indices {
-				blockWidth += elemWidths[li][idx]
-			}
-			pos += blockWidth
-
-			if blk.bgColor != "" || nonBlockMode {
-				lastIdx := blk.indices[len(blk.indices)-1]
-				boundaries = append(boundaries, boundary{
-					lineIdx:     li,
-					blockIdx:    groupIdx,
-					lastElemIdx: lastIdx,
-					position:    pos,
-				})
-				lastBlockIdx[li] = groupIdx
-				groupIdx++
-			}
+			boundaries = append(boundaries, boundary{
+				lineIdx:     li,
+				blockIdx:    groupIdx,
+				lastElemIdx: blk.indices[len(blk.indices)-1],
+				position:    blk.end,
+			})
+			lastBlockIdx[li] = groupIdx
+			groupIdx++
 		}
-		lineWidths[li] = pos
 		groupCounts[li] = groupIdx
 	}
 
@@ -146,7 +165,7 @@ func SmartAlign(allLines [][]RenderedElement, elemWidths [][]int, defaultSep str
 	// Step 5: greedy loop with variance-aware cost (width-aware with shrinkage).
 	padOffset, shrinks := greedyAlignWithVariance(
 		boundaries, lineWidths, groupCounts, lastBlockIdx, totalGroups,
-		pads, allLines, elemWidths, maxWidth, nonBlockMode,
+		pads, allLines, elemWidths, visible, maxWidth, nonBlockMode,
 	)
 	result.Shrinks = shrinks
 
@@ -207,6 +226,15 @@ func SmartAlign(allLines [][]RenderedElement, elemWidths [][]int, defaultSep str
 	return result
 }
 
+// lineVisible returns line li's visibility mask, treating a nil mask as
+// "every element is visible".
+func lineVisible(visible [][]bool, li int) []bool {
+	if visible == nil {
+		return nil
+	}
+	return visible[li]
+}
+
 // sortBoundaries sorts boundaries by position ascending using insertion sort.
 func sortBoundaries(bs []boundary) {
 	for i := 1; i < len(bs); i++ {
@@ -242,6 +270,7 @@ func greedyAlignWithVariance(
 	pads [][]int,
 	allLines [][]RenderedElement,
 	elemWidths [][]int,
+	visible [][]bool,
 	maxWidth int,
 	nonBlockMode bool,
 ) ([]int, [][]int) {
@@ -250,13 +279,18 @@ func greedyAlignWithVariance(
 	padOffset := make([]int, numLines)
 	shrinkOffset := make([]int, numLines)
 
-	// Per-element shrink capacity: elemWidth - MinWidth for variable elements.
+	// Per-element shrink capacity: elemWidth - MinWidth for visible variable
+	// elements. A hidden element is not on screen and cannot give up columns.
 	shrinkRemaining := make([][]int, numLines)
 	shrinks := make([][]int, numLines)
 	for li, line := range allLines {
+		vis := lineVisible(visible, li)
 		shrinkRemaining[li] = make([]int, len(line))
 		shrinks[li] = make([]int, len(line))
 		for ei, e := range line {
+			if vis != nil && !vis[ei] {
+				continue
+			}
 			if e.IsVariable && e.MinWidth > 0 && elemWidths[li][ei] > e.MinWidth {
 				shrinkRemaining[li][ei] = elemWidths[li][ei] - e.MinWidth
 			}
@@ -608,138 +642,6 @@ func distributeShrinkage(
 	}
 }
 
-// colorBlock groups consecutive visible element indices that share the same
-// background color. Elements without a BgColor each form their own block with
-// bgColor == "".
-type colorBlock struct {
-	indices []int
-	bgColor string
-}
-
-// mergeSameColorBlocks groups consecutive visible elements that share the same
-// non-empty BgColor into a single colorBlock. Elements without BgColor are
-// each placed in their own block. Hidden elements (visible[i] == false) break
-// adjacency — they are not included in any block, but their presence prevents
-// the surrounding visible elements from being merged.
-func mergeSameColorBlocks(elements []RenderedElement, visible []bool) []colorBlock {
-	var blocks []colorBlock
-
-	for i, e := range elements {
-		if !visible[i] {
-			// Hidden element breaks adjacency: any open same-color run ends here.
-			// We signal this by setting the last block's bgColor sentinel so the
-			// next visible element cannot merge into it.  The simplest approach is
-			// to nil-out the current run by appending a sentinel-free tail — but
-			// since we only check the last block's bgColor, we just need to ensure
-			// the next element can't merge.  We use a flag to track the break.
-			if len(blocks) > 0 {
-				// Mark the last block as "closed" by clearing its bgColor so the
-				// next visible element with the same color starts a new block.
-				// We achieve this by recording that a hidden element was encountered
-				// after the last block — we do this by appending a zero-length
-				// sentinel block with an impossible bgColor that no real element
-				// can match.
-				blocks = append(blocks, colorBlock{bgColor: "\x00"})
-			}
-			continue
-		}
-
-		bg := e.BgColor
-		if bg != "" && len(blocks) > 0 {
-			last := &blocks[len(blocks)-1]
-			if last.bgColor == bg {
-				// Same color as the previous block — extend it.
-				last.indices = append(last.indices, i)
-				continue
-			}
-		}
-
-		// Start a new block.
-		blocks = append(blocks, colorBlock{
-			indices: []int{i},
-			bgColor: bg,
-		})
-	}
-
-	// Remove the zero-length sentinel blocks (those with no indices).
-	out := blocks[:0]
-	for _, b := range blocks {
-		if len(b.indices) > 0 {
-			out = append(out, b)
-		}
-	}
-	return out
-}
-
-// assembleWithMerge assembles the line like assembleVisible, but merges
-// consecutive visible elements that share the same non-empty BgColor into a
-// single ColorizeBlock.
-//
-// pads is an optional per-element padding width (extra spaces appended to the
-// raw text before re-colorizing).  Pass nil for no padding.
-func assembleWithMerge(elements []RenderedElement, texts []string, defaultSep string, visible []bool, pads []int) string {
-	blocks := mergeSameColorBlocks(elements, visible)
-	if len(blocks) == 0 {
-		return ""
-	}
-
-	var b strings.Builder
-
-	for bi, blk := range blocks {
-		// Separator before this block (from the last element of the previous block).
-		if bi > 0 {
-			prevBlk := blocks[bi-1]
-			lastPrevIdx := prevBlk.indices[len(prevBlk.indices)-1]
-			sep := defaultSep
-			if elements[lastPrevIdx].SeparatorAfter != "" {
-				sep = elements[lastPrevIdx].SeparatorAfter
-			}
-			b.WriteString(colorizeSep(sep, elements[lastPrevIdx]))
-		}
-
-		if blk.bgColor != "" && len(blk.indices) > 1 {
-			// Multi-element same-color block: strip individual ANSI, join with
-			// double space, add optional padding to the last element, then
-			// re-colorize as one block.
-			var parts []string
-			for _, idx := range blk.indices {
-				raw := strings.TrimSpace(StripANSI(texts[idx]))
-				parts = append(parts, raw)
-			}
-			joined := strings.Join(parts, "  ")
-
-			// Append alignment padding to the last element if requested.
-			if pads != nil {
-				lastIdx := blk.indices[len(blk.indices)-1]
-				if lastIdx < len(pads) && pads[lastIdx] > 0 {
-					joined += strings.Repeat(" ", pads[lastIdx])
-				}
-			}
-
-			// Use the bg and fg of the first element in the block.
-			fg := elements[blk.indices[0]].Color
-			b.WriteString(ColorizeBlock(joined, fg, blk.bgColor))
-		} else if blk.bgColor != "" {
-			// Single-element block with bg color.
-			idx := blk.indices[0]
-			raw := strings.TrimSpace(StripANSI(texts[idx]))
-
-			if pads != nil && idx < len(pads) && pads[idx] > 0 {
-				raw += strings.Repeat(" ", pads[idx])
-			}
-
-			fg := elements[idx].Color
-			b.WriteString(ColorizeBlock(raw, fg, blk.bgColor))
-		} else {
-			// Single-element block without bg color: use text as-is.
-			idx := blk.indices[0]
-			b.WriteString(texts[idx])
-		}
-	}
-
-	return b.String()
-}
-
 // AlignDiagram holds a simplified text visualization of SmartAlign's effect.
 // Each line is rendered as alternating block characters (█/░) for colored blocks,
 // with · representing padding injected by SmartAlign.
@@ -754,6 +656,7 @@ type AlignDiagram struct {
 func BuildAlignDiagram(
 	allLines [][]RenderedElement,
 	elemWidths [][]int,
+	visible [][]bool,
 	result AlignResult,
 	defaultSep string,
 ) *AlignDiagram {
@@ -765,7 +668,7 @@ func BuildAlignDiagram(
 	hasColored := false
 	for _, line := range allLines {
 		for _, e := range line {
-			if e.BgColor != "" {
+			if blockBg(e) != "" {
 				hasColored = true
 				break
 			}
@@ -782,52 +685,32 @@ func BuildAlignDiagram(
 	after := make([]string, len(allLines))
 
 	for li, line := range allLines {
-		allVisible := make([]bool, len(line))
-		for i := range allVisible {
-			allVisible[i] = true
-		}
-		blocks := mergeSameColorBlocks(line, allVisible)
+		blocks := layoutLine(line, elemWidths[li], nil, lineVisible(visible, li), defaultSep)
 
 		var beforeBuf, afterBuf strings.Builder
 		colorIdx := 0
+		prevEnd := 0
 
 		for bi, blk := range blocks {
-			// Block content width = sum of element widths.
-			blockWidth := 0
-			for _, idx := range blk.indices {
-				blockWidth += elemWidths[li][idx]
-			}
-
 			// Separator width after this block (absorbed into this block's
 			// visual representation if this block has a bgColor, since
 			// colorizeSep colors it with the left block's bg).
 			sepWidth := 0
 			if bi < len(blocks)-1 {
 				lastIdx := blk.indices[len(blk.indices)-1]
-				sep := defaultSep
-				if line[lastIdx].SeparatorAfter != "" {
-					sep = line[lastIdx].SeparatorAfter
-				}
-				sepWidth = DisplayWidth(sep)
+				sepWidth = DisplayWidth(separatorAfter(line, lastIdx, defaultSep))
 			}
+			blockWidth := blk.end - prevEnd
+			prevEnd = blk.end
 
-			// Sum padding for this block's elements.
-			blockPad := 0
-			if li < len(result.Pads) {
-				for _, idx := range blk.indices {
-					if idx < len(result.Pads[li]) {
-						blockPad += result.Pads[li][idx]
-					}
+			// Sum padding and shrinkage for this block's elements.
+			blockPad, blockShrink := 0, 0
+			for _, idx := range blk.indices {
+				if li < len(result.Pads) && idx < len(result.Pads[li]) {
+					blockPad += result.Pads[li][idx]
 				}
-			}
-
-			// Sum shrinkage for this block's elements.
-			blockShrink := 0
-			if result.Shrinks != nil && li < len(result.Shrinks) {
-				for _, idx := range blk.indices {
-					if idx < len(result.Shrinks[li]) {
-						blockShrink += result.Shrinks[li][idx]
-					}
+				if result.Shrinks != nil && li < len(result.Shrinks) && idx < len(result.Shrinks[li]) {
+					blockShrink += result.Shrinks[li][idx]
 				}
 			}
 
@@ -838,21 +721,18 @@ func BuildAlignDiagram(
 				}
 
 				// Before: block content + absorbed separator.
-				totalBefore := blockWidth + sepWidth
-				writeRunes(&beforeBuf, fillChar, totalBefore)
+				writeRunes(&beforeBuf, fillChar, blockWidth+sepWidth)
 
 				// After: (content - shrink) + padding + absorbed separator.
-				contentAfter := blockWidth - blockShrink
-				writeRunes(&afterBuf, fillChar, contentAfter)
+				writeRunes(&afterBuf, fillChar, blockWidth-blockShrink)
 				writeRunes(&afterBuf, '·', blockPad)
 				writeRunes(&afterBuf, fillChar, sepWidth)
 
 				colorIdx++
 			} else {
 				// Non-colored element: show as space (with separator).
-				totalWidth := blockWidth + sepWidth
-				writeRunes(&beforeBuf, ' ', totalWidth)
-				writeRunes(&afterBuf, ' ', totalWidth)
+				writeRunes(&beforeBuf, ' ', blockWidth+sepWidth)
+				writeRunes(&afterBuf, ' ', blockWidth+sepWidth)
 			}
 		}
 
@@ -865,29 +745,7 @@ func BuildAlignDiagram(
 
 // writeRunes writes r repeated n times to b. Negative n is a no-op.
 func writeRunes(b *strings.Builder, r rune, n int) {
-	for i := 0; i < n; i++ {
+	for range n {
 		b.WriteRune(r)
 	}
-}
-
-// PadLineToWidth appends background-colored spaces to line until its display
-// width reaches targetWidth. Returns line unchanged if:
-//   - fillColor is empty
-//   - targetWidth <= 0
-//   - line is already at or above targetWidth
-//   - fillColor is not a recognised color
-func PadLineToWidth(line string, targetWidth int, fillColor string) string {
-	if fillColor == "" || targetWidth <= 0 {
-		return line
-	}
-	currentWidth := DisplayWidth(StripANSI(line))
-	pad := targetWidth - currentWidth
-	if pad <= 0 {
-		return line
-	}
-	bgCode := colorCode(fillColor, true)
-	if bgCode == "" {
-		return line
-	}
-	return line + bgCode + strings.Repeat(" ", pad) + reset
 }

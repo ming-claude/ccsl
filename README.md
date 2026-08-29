@@ -31,7 +31,7 @@ Or download from [GitHub Releases](https://github.com/ming-claude/ccsl/releases)
 
 ### Go install
 
-Requires Go 1.25+:
+Requires Go 1.26+:
 
 ```sh
 go install github.com/ming-claude/ccsl@latest
@@ -60,6 +60,26 @@ Add to `~/.claude/settings.json`:
 ```
 
 Claude Code will pipe session data to `ccsl` via stdin, and `ccsl` renders the status line to stdout.
+
+### Status line settings
+
+Claude Code accepts three more keys inside `statusLine`, and they change what `ccsl` can show:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "ccsl",
+    "refreshInterval": 5,
+    "padding": 0,
+    "hideVimModeIndicator": true
+  }
+}
+```
+
+- **`refreshInterval`** — seconds between repaints, minimum 1. Without it the status line is only redrawn when something happens (a new assistant message, `/model`, `/compact`, a permission-mode change), and those triggers go quiet while the session sits idle — so the clock, the session timer and every other time-based segment freeze at their last value. Set it if you use them.
+- **`padding`** — columns of horizontal padding Claude Code adds on each side of the status line. It comes out of the width `ccsl` has to work with: usable width is `COLUMNS - 4 - 2 × padding`, so a large padding means earlier truncation.
+- **`hideVimModeIndicator`** — hides Claude Code's own vim mode indicator. Set it to `true` when `ccsl` renders the mode itself (the `env.vim_mode` segment), otherwise it is shown twice.
 
 ## Configuration
 

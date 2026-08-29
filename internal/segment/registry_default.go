@@ -1,11 +1,15 @@
 package segment
 
-// DefaultRegistry creates a Registry pre-populated with the 16 segment groups.
+// DefaultRegistry creates a Registry pre-populated with every segment group.
+// It is the single source of truth for which groups exist: the icon table, the
+// themes and the config TUI are all checked against it rather than repeating it.
 func DefaultRegistry() *Registry {
 	r := NewRegistry()
 
 	r.Register(&ModelGroup{})
 	r.Register(&GitGroup{})
+	r.Register(&PRGroup{})
+	r.Register(&RepoGroup{})
 	r.Register(&ContextGroup{})
 	r.Register(&TokensGroup{})
 	r.Register(&CostGroup{})

@@ -8,17 +8,12 @@ import (
 // GitBranchSegment displays the current git branch name and ahead/behind counts.
 type GitBranchSegment struct{}
 
-func (s *GitBranchSegment) Name() string         { return "git_branch" }
-func (s *GitBranchSegment) DefaultTitle() string { return "" }
-func (s *GitBranchSegment) DefaultIcon(m StyleMode) string {
-	return resolveIcon("git_branch", m)
-}
-func (s *GitBranchSegment) DefaultPriority() int { return 8 }
+func (s *GitBranchSegment) Name() string { return "git_branch" }
 
-func (s *GitBranchSegment) Render(ctx *RenderContext) (*SegmentOutput, error) {
+func (s *GitBranchSegment) Render(ctx *RenderContext) *SegmentOutput {
 	gitData := ctx.Git
 	if gitData == nil || gitData.Branch == "" {
-		return nil, nil
+		return nil
 	}
 
 	out := &SegmentOutput{Primary: gitData.Branch}
@@ -36,5 +31,5 @@ func (s *GitBranchSegment) Render(ctx *RenderContext) (*SegmentOutput, error) {
 		}
 	}
 
-	return out, nil
+	return out
 }

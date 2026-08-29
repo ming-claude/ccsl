@@ -8,17 +8,12 @@ import (
 // GitChangesSegment displays a summary of uncommitted file changes.
 type GitChangesSegment struct{}
 
-func (s *GitChangesSegment) Name() string         { return "git_changes" }
-func (s *GitChangesSegment) DefaultTitle() string { return "" }
-func (s *GitChangesSegment) DefaultIcon(m StyleMode) string {
-	return resolveIcon("git_changes", m)
-}
-func (s *GitChangesSegment) DefaultPriority() int { return 6 }
+func (s *GitChangesSegment) Name() string { return "git_changes" }
 
-func (s *GitChangesSegment) Render(ctx *RenderContext) (*SegmentOutput, error) {
+func (s *GitChangesSegment) Render(ctx *RenderContext) *SegmentOutput {
 	gitData := ctx.Git
 	if gitData == nil || gitData.IsClean {
-		return nil, nil
+		return nil
 	}
 
 	var parts []string
@@ -36,8 +31,8 @@ func (s *GitChangesSegment) Render(ctx *RenderContext) (*SegmentOutput, error) {
 	}
 
 	if len(parts) == 0 {
-		return nil, nil
+		return nil
 	}
 
-	return &SegmentOutput{Primary: strings.Join(parts, " ")}, nil
+	return &SegmentOutput{Primary: strings.Join(parts, " ")}
 }

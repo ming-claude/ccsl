@@ -7,23 +7,18 @@ import (
 // SessionClockSegment displays session duration formatted as "Xh Xm", "Xm Xs", or "Xs".
 type SessionClockSegment struct{}
 
-func (s *SessionClockSegment) Name() string         { return "session_clock" }
-func (s *SessionClockSegment) DefaultTitle() string { return "" }
-func (s *SessionClockSegment) DefaultIcon(m StyleMode) string {
-	return resolveIcon("session_clock", m)
-}
-func (s *SessionClockSegment) DefaultPriority() int { return 6 }
+func (s *SessionClockSegment) Name() string { return "session_clock" }
 
-func (s *SessionClockSegment) Render(ctx *RenderContext) (*SegmentOutput, error) {
+func (s *SessionClockSegment) Render(ctx *RenderContext) *SegmentOutput {
 	stdin := ctx.Stdin
 	if stdin == nil || stdin.Cost == nil {
-		return nil, nil
+		return nil
 	}
 	ms := stdin.Cost.TotalDurationMs
 	if ms <= 0 {
-		return nil, nil
+		return nil
 	}
-	return &SegmentOutput{Primary: formatDuration(ms)}, nil
+	return &SegmentOutput{Primary: formatDuration(ms)}
 }
 
 func formatDuration(ms int64) string {

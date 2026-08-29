@@ -12,9 +12,21 @@ type RenderedElement struct {
 	BgColor        string // background color (empty = text-only, no block)
 	SeparatorAfter string // overrides default separator; empty = use default
 	Priority       int    // 1-10, higher = kept longer when over budget
-	MinWidth       int    // minimum width before hiding (variable-width only)
+	MinWidth       int    // minimum text width before hiding (variable-width only)
 	IsVariable     bool   // can be truncated
 }
+
+const (
+	// blockInset is the number of columns ColorizeBlock adds around its text:
+	// one padding space on each side.
+	blockInset = 2
+
+	// mergeGlue separates two elements merged into one background block, so a
+	// merged block costs exactly the same columns as the same elements
+	// rendered as adjacent blocks.
+	mergeGlue      = "  "
+	mergeGlueWidth = len(mergeGlue) // ASCII: bytes are columns
+)
 
 // buildElementText builds the plain text for an element: "{icon} {title}{primary}{ detail}".
 // Empty parts are skipped. Spacing rules:
@@ -42,340 +54,182 @@ func buildElementText(e RenderedElement) string {
 	return b.String()
 }
 
-// budgetResult holds the per-line state produced by budgetLine.
-type budgetResult struct {
-	texts    []string
-	visible  []bool
-	hasBlock bool
+// separatorAfter returns the separator the assembler writes after element idx.
+func separatorAfter(elements []RenderedElement, idx int, defaultSep string) string {
+	if elements[idx].SeparatorAfter != "" {
+		return elements[idx].SeparatorAfter
+	}
+	return defaultSep
 }
 
-// budgetLine builds colorized text for each element and applies the width-
-// budgeting algorithm: truncate variable-width elements, then hide by ascending
-// priority. The result contains the (possibly truncated) texts and a visibility
-// mask. Both RenderLine and RenderAllLines delegate to this function.
-func budgetLine(elements []RenderedElement, defaultSep string, maxWidth int) budgetResult {
-	texts := make([]string, len(elements))
-	hasBlock := false
-	for i, e := range elements {
-		raw := buildElementText(e)
-		if e.BgColor != "" {
-			texts[i] = ColorizeBlock(raw, e.Color, e.BgColor)
-			hasBlock = true
-		} else {
-			texts[i] = Colorize(raw, e.Color)
+// blockWidth returns the display width of one assembled colour block: its
+// elements and their alignment padding, the glue between merged elements, and
+// ColorizeBlock's inset when the block is painted. widths are raw
+// (uncolorized) element widths; pads may be nil.
+func blockWidth(blk colorBlock, widths, pads []int) int {
+	w := 0
+	for i, idx := range blk.indices {
+		if i > 0 {
+			w += mergeGlueWidth
+		}
+		w += widths[idx]
+		if pads != nil {
+			w += pads[idx]
 		}
 	}
+	if blk.bgColor != "" {
+		w += blockInset
+	}
+	return w
+}
 
-	visible := make([]bool, len(elements))
-	for i := range visible {
-		visible[i] = true
+// placedBlock is a merged colour block together with the column at which it
+// ends once the line is assembled.
+type placedBlock struct {
+	colorBlock
+	end int
+}
+
+// layoutLine is the single authority on the geometry of an assembled line: it
+// decomposes the line into the same colour blocks assemble writes and walks
+// them, counting the inter-block separators and nothing else. Budgeting,
+// alignment and assembly all measure through it, so no two of them can
+// disagree about how wide a line is.
+func layoutLine(elements []RenderedElement, widths, pads []int, visible []bool, defaultSep string) []placedBlock {
+	blocks := mergeSameColorBlocks(elements, visible)
+	placed := make([]placedBlock, 0, len(blocks))
+	pos := 0
+	for bi, blk := range blocks {
+		if bi > 0 {
+			prev := blocks[bi-1].indices
+			pos += DisplayWidth(separatorAfter(elements, prev[len(prev)-1], defaultSep))
+		}
+		pos += blockWidth(blk, widths, pads)
+		placed = append(placed, placedBlock{colorBlock: blk, end: pos})
+	}
+	return placed
+}
+
+// lineWidth returns the display width of the line assemble would emit.
+func lineWidth(elements []RenderedElement, widths, pads []int, visible []bool, defaultSep string) int {
+	placed := layoutLine(elements, widths, pads, visible, defaultSep)
+	if len(placed) == 0 {
+		return 0
+	}
+	return placed[len(placed)-1].end
+}
+
+// budgetResult is the per-line state produced by budgetLine: each element's
+// plain text after truncation, its display width, and which elements survive.
+// The text is kept raw so assembly can colorize it directly instead of
+// reconstructing it from colorized output, which would destroy meaningful
+// spaces (a progress bar's unfilled track) and any inline escape.
+type budgetResult struct {
+	raws    []string
+	widths  []int
+	visible []bool
+}
+
+// truncate cuts element i down to target display columns.
+func (b *budgetResult) truncate(i, target int) {
+	if target < 0 {
+		target = 0
+	}
+	if target >= b.widths[i] {
+		return
+	}
+	b.raws[i] = Truncate(b.raws[i], target)
+	b.widths[i] = DisplayWidth(b.raws[i])
+}
+
+// budgetLine builds each element's text and fits the line into maxWidth:
+// variable-width elements are truncated down to their MinWidth, then elements
+// are hidden by ascending priority. At least one element always survives — a
+// line that cannot fit its most important element is truncated, never blanked.
+// maxWidth <= 0 means unlimited.
+func budgetLine(elements []RenderedElement, defaultSep string, maxWidth int) budgetResult {
+	b := budgetResult{
+		raws:    make([]string, len(elements)),
+		widths:  make([]int, len(elements)),
+		visible: make([]bool, len(elements)),
+	}
+	for i, e := range elements {
+		b.raws[i] = buildElementText(e)
+		b.widths[i] = DisplayWidth(b.raws[i])
+		// An element with nothing to say must not leave an empty block behind.
+		b.visible[i] = b.raws[i] != ""
 	}
 
 	if maxWidth <= 0 {
-		return budgetResult{texts: texts, visible: visible, hasBlock: hasBlock}
+		return b
 	}
+	width := func() int { return lineWidth(elements, b.widths, nil, b.visible, defaultSep) }
 
-	defaultSepWidth := DisplayWidth(defaultSep)
-	totalWidth := calcTotalWidth(elements, texts, defaultSep, defaultSepWidth)
-	if totalWidth <= maxWidth {
-		return budgetResult{texts: texts, visible: visible, hasBlock: hasBlock}
-	}
-
-	// First pass: truncate variable-width elements.
 	for i, e := range elements {
-		if !e.IsVariable {
+		total := width()
+		if total <= maxWidth {
+			return b
+		}
+		if !b.visible[i] || !e.IsVariable || b.widths[i] <= e.MinWidth {
 			continue
 		}
-		textWidth := DisplayWidth(texts[i])
-		if textWidth <= e.MinWidth {
-			continue
+		target := b.widths[i] - (total - maxWidth)
+		if target < e.MinWidth {
+			target = e.MinWidth
 		}
-		reduction := textWidth - e.MinWidth
-		if totalWidth-reduction <= maxWidth {
-			needed := totalWidth - maxWidth
-			targetWidth := textWidth - needed
-			raw := buildElementText(e)
-			truncated := Truncate(StripANSI(raw), targetWidth)
-			if e.BgColor != "" {
-				texts[i] = ColorizeBlock(truncated, e.Color, e.BgColor)
-			} else {
-				texts[i] = Colorize(truncated, e.Color)
-			}
-			totalWidth -= needed
+		b.truncate(i, target)
+	}
+
+	for width() > maxWidth {
+		idx := lowestPriorityVisible(elements, b.visible)
+		if idx < 0 {
 			break
 		}
-		raw := buildElementText(e)
-		truncated := Truncate(StripANSI(raw), e.MinWidth)
-		if e.BgColor != "" {
-			texts[i] = ColorizeBlock(truncated, e.Color, e.BgColor)
-		} else {
-			texts[i] = Colorize(truncated, e.Color)
-		}
-		totalWidth -= reduction
+		b.visible[idx] = false
 	}
 
-	if totalWidth <= maxWidth {
-		return budgetResult{texts: texts, visible: visible, hasBlock: hasBlock}
-	}
-
-	// Second pass: hide elements by ascending priority (lowest dropped first).
-	for totalWidth > maxWidth {
-		lowestIdx := -1
-		lowestPri := int(^uint(0) >> 1)
-		for i, e := range elements {
-			if !visible[i] {
-				continue
-			}
-			if e.Priority < lowestPri {
-				lowestPri = e.Priority
-				lowestIdx = i
-			}
+	if total := width(); total > maxWidth {
+		if idx := soleVisible(b.visible); idx >= 0 {
+			b.truncate(idx, b.widths[idx]-(total-maxWidth))
 		}
-		if lowestIdx < 0 {
-			break
-		}
-		visible[lowestIdx] = false
-		totalWidth = calcVisibleWidth(elements, texts, defaultSep, defaultSepWidth, visible)
 	}
-
-	return budgetResult{texts: texts, visible: visible, hasBlock: hasBlock}
+	return b
 }
 
-// assembleBudgeted assembles a line from budgeted state, with optional pads
-// for cross-line alignment. If the result still exceeds maxWidth, it is
-// truncated as a last resort.
-func assembleBudgeted(elements []RenderedElement, b budgetResult, defaultSep string, maxWidth int, pads []int) string {
-	var line string
-	if b.hasBlock {
-		line = assembleWithMerge(elements, b.texts, defaultSep, b.visible, pads)
-	} else {
-		line = assembleVisible(elements, b.texts, defaultSep, b.visible, pads)
-	}
-	if maxWidth > 0 && DisplayWidth(line) > maxWidth {
-		line = Truncate(line, maxWidth)
-	}
-	return line
-}
-
-// RenderLine assembles rendered elements into a single line respecting a width
-// budget. When maxWidth <= 0 or the full line fits, all elements are included.
-// When over budget the algorithm:
-//  1. Truncates variable-width elements down to their MinWidth.
-//  2. Hides elements by ascending priority (lowest first).
-//  3. As a last resort, truncates the entire assembled line.
-func RenderLine(elements []RenderedElement, defaultSep string, maxWidth int) string {
-	if len(elements) == 0 {
-		return ""
-	}
-	b := budgetLine(elements, defaultSep, maxWidth)
-	return assembleBudgeted(elements, b, defaultSep, maxWidth, nil)
-}
-
-// RenderAllLines renders multiple lines with cross-line smart alignment and
-// optional uniform-width fill. It uses budgetLine for per-line width budgeting,
-// then SmartAlign to compute cross-line padding before final assembly.
-//
-// Parameters:
-//   - lineElements: one slice of RenderedElement per line
-//   - defaultSep:   separator string between elements (same for all lines)
-//   - maxWidth:     per-line width budget (0 = unlimited)
-func RenderAllLines(lineElements [][]RenderedElement, defaultSep string, maxWidth int) ([]string, *AlignDiagram) {
-	if len(lineElements) == 0 {
-		return nil, nil
-	}
-
-	// Per-line budget.
-	budgets := make([]budgetResult, len(lineElements))
-	for li, elements := range lineElements {
-		if len(elements) == 0 {
-			budgets[li] = budgetResult{}
-			continue
-		}
-		budgets[li] = budgetLine(elements, defaultSep, maxWidth)
-	}
-
-	// Build the visible-elements view and compute post-budget display widths
-	// for SmartAlign.
-	alignInputs := make([][]RenderedElement, len(budgets))
-	alignIndexMap := make([][]int, len(budgets))
-	elemWidths := make([][]int, len(budgets))
-	for li, b := range budgets {
-		var visElems []RenderedElement
-		var origIdxs []int
-		var widths []int
-		for i, e := range lineElements[li] {
-			if b.visible == nil || b.visible[i] {
-				visElems = append(visElems, e)
-				origIdxs = append(origIdxs, i)
-				widths = append(widths, DisplayWidth(b.texts[i]))
-			}
-		}
-		alignInputs[li] = visElems
-		alignIndexMap[li] = origIdxs
-		elemWidths[li] = widths
-	}
-
-	alignResult := SmartAlign(alignInputs, elemWidths, defaultSep, maxWidth)
-
-	// Build alignment diagram before padding absorption changes the pads.
-	alignDiagram := BuildAlignDiagram(alignInputs, elemWidths, alignResult, defaultSep)
-
-	// Apply shrink instructions: re-truncate affected elements' texts.
-	if alignResult.Shrinks != nil {
-		for li, lineShrinks := range alignResult.Shrinks {
-			for visIdx, shrinkDelta := range lineShrinks {
-				if shrinkDelta <= 0 {
-					continue
-				}
-				origIdx := alignIndexMap[li][visIdx]
-				e := lineElements[li][origIdx]
-				newWidth := elemWidths[li][visIdx] - shrinkDelta
-				if newWidth < 0 {
-					newWidth = 0
-				}
-				// Strip ANSI and block padding before re-truncating.
-				raw := strings.TrimSpace(StripANSI(budgets[li].texts[origIdx]))
-				if e.BgColor != "" {
-					// Reserve 2 columns for block padding added by ColorizeBlock.
-					targetRaw := newWidth - 2
-					if targetRaw < 0 {
-						targetRaw = 0
-					}
-					truncated := Truncate(raw, targetRaw)
-					budgets[li].texts[origIdx] = ColorizeBlock(truncated, e.Color, e.BgColor)
-				} else {
-					truncated := Truncate(raw, newWidth)
-					budgets[li].texts[origIdx] = Colorize(truncated, e.Color)
-				}
-			}
-		}
-	}
-
-	// Translate SmartAlign pads back to original element indices.
-	padsPerLine := make([][]int, len(budgets))
-	for li := range budgets {
-		if len(lineElements[li]) == 0 {
-			continue
-		}
-		p := make([]int, len(lineElements[li]))
-		for newIdx, origIdx := range alignIndexMap[li] {
-			if newIdx < len(alignResult.Pads[li]) {
-				p[origIdx] = alignResult.Pads[li][newIdx]
-			}
-		}
-		// Only pass pads if any are non-zero.
-		anyPad := false
-		for _, v := range p {
-			if v != 0 {
-				anyPad = true
-				break
-			}
-		}
-		if anyPad {
-			padsPerLine[li] = p
-		}
-	}
-
-	// Absorb alignment padding into truncated variable-width elements.
-	// If a variable-width element was truncated by budgetLine and then
-	// SmartAlign padded it, re-render the element wider using the padding
-	// space. This replaces visual gaps with content while preserving total
-	// block width and cross-line alignment.
-	for li := range padsPerLine {
-		if padsPerLine[li] == nil {
-			continue
-		}
-		for i, pad := range padsPerLine[li] {
-			if pad <= 0 {
-				continue
-			}
-			e := lineElements[li][i]
-			if !e.IsVariable {
-				continue
-			}
-			currentWidth := DisplayWidth(budgets[li].texts[i])
-			originalRaw := buildElementText(e)
-			originalWidth := DisplayWidth(originalRaw)
-			if e.BgColor != "" {
-				originalWidth += 2 // block padding
-			}
-			if currentWidth >= originalWidth {
-				continue // not truncated, nothing to absorb
-			}
-			// Absorb padding: widen content up to original width.
-			absorb := pad
-			if currentWidth+absorb > originalWidth {
-				absorb = originalWidth - currentWidth
-			}
-			if absorb <= 0 {
-				continue
-			}
-			// Re-render element at wider width from original text.
-			if e.BgColor != "" {
-				targetRaw := currentWidth + absorb - 2
-				truncated := Truncate(originalRaw, targetRaw)
-				budgets[li].texts[i] = ColorizeBlock(truncated, e.Color, e.BgColor)
-			} else {
-				truncated := Truncate(originalRaw, currentWidth+absorb)
-				budgets[li].texts[i] = Colorize(truncated, e.Color)
-			}
-			padsPerLine[li][i] -= absorb
-		}
-	}
-
-	// Assemble each line.
-	result := make([]string, len(budgets))
-	for li, b := range budgets {
-		if len(lineElements[li]) == 0 {
-			continue
-		}
-		result[li] = assembleBudgeted(lineElements[li], b, defaultSep, maxWidth, padsPerLine[li])
-	}
-
-	return result, alignDiagram
-}
-
-// calcTotalWidth computes the display width of all elements plus separators.
-// defaultSepWidth is the pre-computed DisplayWidth of defaultSep to avoid
-// recomputing it for every separator.
-func calcTotalWidth(elements []RenderedElement, texts []string, defaultSep string, defaultSepWidth int) int {
-	total := 0
-	for i, t := range texts {
-		total += DisplayWidth(t)
-		if i < len(texts)-1 {
-			if elements[i].SeparatorAfter != "" {
-				total += DisplayWidth(elements[i].SeparatorAfter)
-			} else {
-				total += defaultSepWidth
-			}
-		}
-	}
-	return total
-}
-
-// calcVisibleWidth computes the display width of only visible elements.
-// defaultSepWidth is the pre-computed DisplayWidth of defaultSep to avoid
-// recomputing it for every separator.
-func calcVisibleWidth(elements []RenderedElement, texts []string, defaultSep string, defaultSepWidth int, visible []bool) int {
-	total := 0
-	first := true
-	prevIdx := -1
-	for i := range texts {
+// lowestPriorityVisible returns the visible element to hide next, or -1 when
+// fewer than two elements are visible: the last one is truncated instead.
+func lowestPriorityVisible(elements []RenderedElement, visible []bool) int {
+	count, idx := 0, -1
+	lowest := 0
+	for i, e := range elements {
 		if !visible[i] {
 			continue
 		}
-		if !first {
-			if elements[prevIdx].SeparatorAfter != "" {
-				total += DisplayWidth(elements[prevIdx].SeparatorAfter)
-			} else {
-				total += defaultSepWidth
-			}
+		count++
+		if idx < 0 || e.Priority < lowest {
+			lowest = e.Priority
+			idx = i
 		}
-		total += DisplayWidth(texts[i])
-		first = false
-		prevIdx = i
 	}
-	return total
+	if count < 2 {
+		return -1
+	}
+	return idx
+}
+
+// soleVisible returns the index of the only visible element, or -1.
+func soleVisible(visible []bool) int {
+	idx := -1
+	for i, v := range visible {
+		if !v {
+			continue
+		}
+		if idx >= 0 {
+			return -1
+		}
+		idx = i
+	}
+	return idx
 }
 
 // colorizeSep wraps a separator with the left element's bg color if present.
@@ -390,30 +244,129 @@ func colorizeSep(sep string, leftElem RenderedElement) string {
 	return bgCode + sep + reset
 }
 
-// assembleVisible joins only visible elements with separators.
-// pads is an optional per-element padding width (extra spaces appended after
-// element text for cross-line alignment). Pass nil for no padding.
-func assembleVisible(elements []RenderedElement, texts []string, defaultSep string, visible []bool, pads []int) string {
+// assemble writes the ANSI string for one line. Consecutive visible elements
+// sharing a background colour become a single block so the background is
+// unbroken, and alignment padding goes inside the block it belongs to so it
+// carries that background. pads may be nil.
+func assemble(elements []RenderedElement, raws []string, pads []int, visible []bool, defaultSep string) string {
 	var b strings.Builder
-	first := true
-	prevIdx := -1
-	for i, t := range texts {
-		if !visible[i] {
-			continue
+	blocks := mergeSameColorBlocks(elements, visible)
+	for bi, blk := range blocks {
+		if bi > 0 {
+			prev := blocks[bi-1].indices
+			last := prev[len(prev)-1]
+			b.WriteString(colorizeSep(separatorAfter(elements, last, defaultSep), elements[last]))
 		}
-		if !first {
-			sep := defaultSep
-			if elements[prevIdx].SeparatorAfter != "" {
-				sep = elements[prevIdx].SeparatorAfter
+
+		var text strings.Builder
+		for i, idx := range blk.indices {
+			if i > 0 {
+				text.WriteString(mergeGlue)
 			}
-			b.WriteString(colorizeSep(sep, elements[prevIdx]))
+			text.WriteString(raws[idx])
+			if pads != nil && pads[idx] > 0 {
+				text.WriteString(strings.Repeat(" ", pads[idx]))
+			}
 		}
-		b.WriteString(t)
-		if pads != nil && i < len(pads) && pads[i] > 0 {
-			b.WriteString(strings.Repeat(" ", pads[i]))
+
+		fg := elements[blk.indices[0]].Color
+		if blk.bgColor != "" {
+			b.WriteString(ColorizeBlock(text.String(), fg, blk.bgColor))
+		} else {
+			b.WriteString(Colorize(text.String(), fg))
 		}
-		first = false
-		prevIdx = i
 	}
 	return b.String()
+}
+
+// finish assembles a budgeted line and, as a last resort, truncates it.
+func finish(elements []RenderedElement, b budgetResult, pads []int, defaultSep string, maxWidth int) string {
+	line := assemble(elements, b.raws, pads, b.visible, defaultSep)
+	if maxWidth > 0 && DisplayWidth(line) > maxWidth {
+		line = Truncate(line, maxWidth)
+	}
+	return line
+}
+
+// RenderLine assembles rendered elements into a single line respecting a width
+// budget. When maxWidth <= 0 or the full line fits, all elements are included.
+func RenderLine(elements []RenderedElement, defaultSep string, maxWidth int) string {
+	if len(elements) == 0 {
+		return ""
+	}
+	b := budgetLine(elements, defaultSep, maxWidth)
+	return finish(elements, b, nil, defaultSep, maxWidth)
+}
+
+// RenderAllLines renders multiple lines with cross-line smart alignment.
+// Each line is budgeted independently, SmartAlign then computes the padding
+// that lines colour-block boundaries up across lines, and assembly applies it.
+//
+// Blank lines are dropped: Claude Code trims each line of our output and
+// discards the empty ones, so emitting a blank row would silently shift every
+// row below it.
+//
+//   - lineElements: one slice of RenderedElement per line
+//   - defaultSep:   separator between elements (same for all lines)
+//   - maxWidth:     per-line width budget (0 = unlimited)
+func RenderAllLines(lineElements [][]RenderedElement, defaultSep string, maxWidth int) ([]string, *AlignDiagram) {
+	if len(lineElements) == 0 {
+		return nil, nil
+	}
+
+	budgets := make([]budgetResult, len(lineElements))
+	widths := make([][]int, len(lineElements))
+	visible := make([][]bool, len(lineElements))
+	for li, elements := range lineElements {
+		budgets[li] = budgetLine(elements, defaultSep, maxWidth)
+		widths[li] = budgets[li].widths
+		visible[li] = budgets[li].visible
+	}
+
+	align := SmartAlign(lineElements, widths, visible, defaultSep, maxWidth)
+	diagram := BuildAlignDiagram(lineElements, widths, visible, align, defaultSep)
+
+	for li, shrinks := range align.Shrinks {
+		for ei, shrink := range shrinks {
+			if shrink > 0 {
+				budgets[li].truncate(ei, budgets[li].widths[ei]-shrink)
+			}
+		}
+	}
+
+	// Alignment padding on an element that budgeting truncated is better spent
+	// on content: widen the element back toward its full text and give back
+	// exactly the columns it took, so the block width — and with it the
+	// alignment — does not move.
+	for li, elements := range lineElements {
+		for i, e := range elements {
+			pad := align.Pads[li][i]
+			if pad <= 0 || !e.IsVariable {
+				continue
+			}
+			full := buildElementText(e)
+			was := budgets[li].widths[i]
+			room := DisplayWidth(full) - was
+			if room <= 0 {
+				continue
+			}
+			if room > pad {
+				room = pad
+			}
+			budgets[li].raws[i] = Truncate(full, was+room)
+			budgets[li].widths[i] = DisplayWidth(budgets[li].raws[i])
+			align.Pads[li][i] -= budgets[li].widths[i] - was
+		}
+	}
+
+	var result []string
+	for li, elements := range lineElements {
+		line := finish(elements, budgets[li], align.Pads[li], defaultSep, maxWidth)
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		result = append(result, line)
+	}
+
+	return result, diagram
 }

@@ -22,10 +22,7 @@ func TestGitGroup_FullRender(t *testing.T) {
 	}
 
 	g := &GitGroup{}
-	out, err := g.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := g.Render(ctx)
 	if out == nil {
 		t.Fatal("expected non-nil output")
 	}
@@ -47,10 +44,7 @@ func TestGitGroup_BranchOnly(t *testing.T) {
 	}
 
 	g := &GitGroup{}
-	out, err := g.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := g.Render(ctx)
 	if out == nil {
 		t.Fatal("expected non-nil output")
 	}
@@ -66,10 +60,7 @@ func TestGitGroup_AllNilData(t *testing.T) {
 	}
 
 	g := &GitGroup{}
-	out, err := g.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := g.Render(ctx)
 	if out != nil {
 		t.Fatalf("expected nil output, got %+v", out)
 	}
@@ -91,10 +82,7 @@ func TestGitGroup_DisabledChildren(t *testing.T) {
 	}
 
 	g := &GitGroup{}
-	out, err := g.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := g.Render(ctx)
 	if out == nil {
 		t.Fatal("expected non-nil output")
 	}
@@ -125,10 +113,7 @@ func TestGitGroup_AllChildrenDisabled(t *testing.T) {
 	}
 
 	g := &GitGroup{}
-	out, err := g.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := g.Render(ctx)
 	if out != nil {
 		t.Fatalf("expected nil output when all children disabled, got %+v", out)
 	}
@@ -145,10 +130,7 @@ func TestGitGroup_ChildProducesNil(t *testing.T) {
 	}
 
 	g := &GitGroup{}
-	out, err := g.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := g.Render(ctx)
 	if out == nil {
 		t.Fatal("expected non-nil output")
 	}
@@ -172,10 +154,7 @@ func TestGitGroup_WithWorktree(t *testing.T) {
 	}
 
 	g := &GitGroup{}
-	out, err := g.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := g.Render(ctx)
 	if out == nil {
 		t.Fatal("expected non-nil output")
 	}
@@ -199,10 +178,7 @@ func TestGitGroup_InsertionsOnly(t *testing.T) {
 	}
 
 	g := &GitGroup{}
-	out, err := g.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := g.Render(ctx)
 	if out == nil {
 		t.Fatal("expected non-nil output")
 	}

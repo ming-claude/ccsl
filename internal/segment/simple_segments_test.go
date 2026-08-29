@@ -1,6 +1,7 @@
 package segment
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ming-claude/ccsl/internal/input"
@@ -66,10 +67,7 @@ func TestModelSegment(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := &RenderContext{Stdin: tt.stdin}
-			out, err := seg.Render(ctx)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			out := seg.Render(ctx)
 			if tt.wantNil {
 				if out != nil {
 					t.Fatalf("expected nil output, got %+v", out)
@@ -117,10 +115,7 @@ func TestSessionCostSegment(t *testing.T) {
 			ctx := &RenderContext{
 				Stdin: &input.StdinData{Cost: &input.Cost{TotalCostUSD: tt.cost}},
 			}
-			out, err := seg.Render(ctx)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			out := seg.Render(ctx)
 			if tt.wantNil {
 				if out != nil {
 					t.Fatalf("expected nil output, got %+v", out)
@@ -156,10 +151,7 @@ func TestSessionClockSegment(t *testing.T) {
 			ctx := &RenderContext{
 				Stdin: &input.StdinData{Cost: &input.Cost{TotalDurationMs: tt.ms}},
 			}
-			out, err := seg.Render(ctx)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			out := seg.Render(ctx)
 			if out == nil {
 				t.Fatal("expected non-nil output")
 			}
@@ -173,24 +165,31 @@ func TestSessionClockSegment(t *testing.T) {
 func TestContextBarSegment(t *testing.T) {
 	seg := &ContextBarSegment{}
 
+	pct := 50
 	ctx := &RenderContext{
 		Stdin: &input.StdinData{
-			ContextWindow: &input.ContextWindow{UsedPercentage: 50},
+			ContextWindow: &input.ContextWindow{UsedPercentage: &pct},
 		},
 	}
-	out, err := seg.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := seg.Render(ctx)
 	if out == nil {
 		t.Fatal("expected non-nil output")
-	}
-	if out.Primary == "" {
-		t.Error("expected non-empty bar")
 	}
 	// Hardcoded width 10, 50% -> 5 filled + 5 empty = 10 display columns.
 	if w := render.DisplayWidth(out.Primary); w != 10 {
 		t.Errorf("expected 10 display width bar, got %d: %q", w, out.Primary)
+	}
+}
+
+// used_percentage is null until the first API response and again after
+// /compact. A bar drawn at 0% would claim an empty context.
+func TestContextBarSegment_NullPercentage(t *testing.T) {
+	seg := &ContextBarSegment{}
+	ctx := &RenderContext{
+		Stdin: &input.StdinData{ContextWindow: &input.ContextWindow{ContextWindowSize: 200000}},
+	}
+	if out := seg.Render(ctx); out != nil {
+		t.Errorf("expected nil output for null used_percentage, got %+v", out)
 	}
 }
 
@@ -219,10 +218,7 @@ func TestNilGracefulDegradation(t *testing.T) {
 	for _, seg := range segments {
 		t.Run(seg.Name()+"_nil_stdin", func(t *testing.T) {
 			ctx := &RenderContext{Stdin: nil}
-			out, err := seg.Render(ctx)
-			if err != nil {
-				t.Fatalf("unexpected error for %s: %v", seg.Name(), err)
-			}
+			out := seg.Render(ctx)
 			if out != nil {
 				t.Errorf("expected nil output for %s with nil stdin, got %+v", seg.Name(), out)
 			}
@@ -234,35 +230,48 @@ func TestCWDSegment(t *testing.T) {
 	seg := &CWDSegment{}
 
 	tests := []struct {
-		name string
-		cwd  string
-		want string
+		name    string
+		stdin   *input.StdinData
+		wantNil bool
+		want    string
 	}{
 		{
-			name: "default depth 2",
-			cwd:  "/home/user/project/foo/bar",
-			want: "foo/bar",
+			name:  "default depth 2",
+			stdin: &input.StdinData{CWD: "/home/user/project/foo/bar"},
+			want:  "foo/bar",
 		},
 		{
-			name: "short path",
-			cwd:  "/home",
-			want: "/home",
+			name:  "short path",
+			stdin: &input.StdinData{CWD: "/home"},
+			want:  "/home",
 		},
 		{
-			name: "3 parts with root slash",
-			cwd:  "/foo/bar",
-			want: "foo/bar",
+			name:  "3 parts with root slash",
+			stdin: &input.StdinData{CWD: "/foo/bar"},
+			want:  "foo/bar",
+		},
+		{
+			// The git fetch falls back to the workspace copy; this must too,
+			// or the row shows a branch with no directory beside it.
+			name:  "falls back to workspace current_dir",
+			stdin: &input.StdinData{Workspace: &input.Workspace{CurrentDir: "/srv/app/api"}},
+			want:  "app/api",
+		},
+		{
+			name:    "no directory anywhere",
+			stdin:   &input.StdinData{Workspace: &input.Workspace{}},
+			wantNil: true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx := &RenderContext{
-				Stdin: &input.StdinData{CWD: tt.cwd},
-			}
-			out, err := seg.Render(ctx)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
+			out := seg.Render(&RenderContext{Stdin: tt.stdin})
+			if tt.wantNil {
+				if out != nil {
+					t.Fatalf("expected nil output, got %+v", out)
+				}
+				return
 			}
 			if out == nil {
 				t.Fatal("expected non-nil output")
@@ -335,10 +344,7 @@ func TestGitWorktreeSegment(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := &RenderContext{Stdin: tt.stdin}
-			out, err := seg.Render(ctx)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			out := seg.Render(ctx)
 			if tt.wantNil {
 				if out != nil {
 					t.Fatalf("expected nil output, got %+v", out)
@@ -359,13 +365,16 @@ func TestContextPctSegment(t *testing.T) {
 	seg := &ContextPctSegment{}
 
 	tests := []struct {
-		name string
-		pct  int
-		want string
+		name    string
+		pct     *int
+		wantNil bool
+		want    string
 	}{
-		{name: "low usage", pct: 3, want: "3%"},
-		{name: "mid range", pct: 27, want: "27%"},
-		{name: "high usage", pct: 80, want: "80%"},
+		{name: "low usage", pct: intPtr(3), want: "3%"},
+		{name: "mid range", pct: intPtr(27), want: "27%"},
+		{name: "high usage", pct: intPtr(80), want: "80%"},
+		{name: "zero is a real reading", pct: intPtr(0), want: "0%"},
+		{name: "null means no data yet", pct: nil, wantNil: true},
 	}
 
 	for _, tt := range tests {
@@ -375,15 +384,82 @@ func TestContextPctSegment(t *testing.T) {
 					ContextWindow: &input.ContextWindow{UsedPercentage: tt.pct},
 				},
 			}
-			out, err := seg.Render(ctx)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
+			out := seg.Render(ctx)
+			if tt.wantNil {
+				if out != nil {
+					t.Fatalf("expected nil output, got %+v", out)
+				}
+				return
 			}
 			if out == nil {
 				t.Fatal("expected non-nil output")
 			}
 			if out.Primary != tt.want {
-				t.Errorf("pct=%d: got %q, want %q", tt.pct, out.Primary, tt.want)
+				t.Errorf("got %q, want %q", out.Primary, tt.want)
+			}
+		})
+	}
+}
+
+func intPtr(v int) *int { return &v }
+
+func TestContextLengthSegment(t *testing.T) {
+	seg := &ContextLengthSegment{}
+
+	tests := []struct {
+		name    string
+		cw      *input.ContextWindow
+		wantNil bool
+		want    string
+	}{
+		{
+			name: "current usage present",
+			cw: &input.ContextWindow{
+				ContextWindowSize: 200000,
+				CurrentUsage: &input.CurrentUsage{
+					InputTokens:              57,
+					OutputTokens:             9230,
+					CacheCreationInputTokens: 10120,
+					CacheReadInputTokens:     30389,
+				},
+			},
+			// input + both cache figures; output is not context.
+			want: "40.6k/200k",
+		},
+		{
+			// Right after /compact. The session totals are lifetime counters
+			// and describe nothing about how full the window is.
+			name: "null current usage renders nothing",
+			cw: &input.ContextWindow{
+				ContextWindowSize: 200000,
+				TotalInputTokens:  900000,
+				TotalOutputTokens: 50000,
+			},
+			wantNil: true,
+		},
+		{
+			name:    "no window size",
+			cw:      &input.ContextWindow{CurrentUsage: &input.CurrentUsage{InputTokens: 100}},
+			wantNil: true,
+		},
+		{name: "no context window", cw: nil, wantNil: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := &RenderContext{Stdin: &input.StdinData{ContextWindow: tt.cw}}
+			out := seg.Render(ctx)
+			if tt.wantNil {
+				if out != nil {
+					t.Fatalf("expected nil output, got %+v", out)
+				}
+				return
+			}
+			if out == nil {
+				t.Fatal("expected non-nil output")
+			}
+			if out.Primary != tt.want {
+				t.Errorf("got %q, want %q", out.Primary, tt.want)
 			}
 		})
 	}
@@ -407,10 +483,7 @@ func TestSessionIDSegment(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := &RenderContext{Stdin: &input.StdinData{SessionID: tt.id}}
-			out, err := seg.Render(ctx)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			out := seg.Render(ctx)
 			if tt.wantNil {
 				if out != nil {
 					t.Fatalf("expected nil, got %+v", out)
@@ -424,5 +497,278 @@ func TestSessionIDSegment(t *testing.T) {
 				t.Errorf("got %q, want %q", out.Primary, tt.want)
 			}
 		})
+	}
+}
+
+func TestFastModeSegment(t *testing.T) {
+	seg := &FastModeSegment{}
+	on, off := true, false
+
+	if out := seg.Render(&RenderContext{Stdin: &input.StdinData{FastMode: &on}}); out == nil || out.Primary != "fast" {
+		t.Errorf("fast mode on: got %+v, want Primary %q", out, "fast")
+	}
+	// Not fast is the normal state, and an older Claude Code says nothing at all.
+	if out := seg.Render(&RenderContext{Stdin: &input.StdinData{FastMode: &off}}); out != nil {
+		t.Errorf("fast mode off: expected nil, got %+v", out)
+	}
+	if out := seg.Render(&RenderContext{Stdin: &input.StdinData{}}); out != nil {
+		t.Errorf("fast mode unreported: expected nil, got %+v", out)
+	}
+	if out := seg.Render(&RenderContext{}); out != nil {
+		t.Errorf("nil stdin: expected nil, got %+v", out)
+	}
+}
+
+func TestThinkingSegment(t *testing.T) {
+	seg := &ThinkingSegment{}
+
+	stdin := &input.StdinData{Thinking: &input.ThinkingInfo{Enabled: false}}
+	if out := seg.Render(&RenderContext{Stdin: stdin}); out == nil || out.Primary != "think off" {
+		t.Errorf("thinking off: got %+v, want Primary %q", out, "think off")
+	}
+	// Thinking on is the default, so it is not worth a cell.
+	stdin = &input.StdinData{Thinking: &input.ThinkingInfo{Enabled: true}}
+	if out := seg.Render(&RenderContext{Stdin: stdin}); out != nil {
+		t.Errorf("thinking on: expected nil, got %+v", out)
+	}
+	if out := seg.Render(&RenderContext{Stdin: &input.StdinData{}}); out != nil {
+		t.Errorf("thinking unreported: expected nil, got %+v", out)
+	}
+	if out := seg.Render(&RenderContext{}); out != nil {
+		t.Errorf("nil stdin: expected nil, got %+v", out)
+	}
+}
+
+func TestPRNumberSegment(t *testing.T) {
+	seg := &PRNumberSegment{}
+
+	tests := []struct {
+		name    string
+		pr      *input.PRInfo
+		wantNil bool
+		want    string
+	}{
+		{name: "no pr", pr: nil, wantNil: true},
+		{name: "no number", pr: &input.PRInfo{URL: "https://example.test/pull/0"}, wantNil: true},
+		{name: "github pull request", pr: &input.PRInfo{Number: 1234}, want: "#1234"},
+		{name: "gitlab merge request", pr: &input.PRInfo{Number: 1234, Kind: "mr"}, want: "!1234"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := seg.Render(&RenderContext{Stdin: &input.StdinData{PR: tt.pr}})
+			if tt.wantNil {
+				if out != nil {
+					t.Fatalf("expected nil output, got %+v", out)
+				}
+				return
+			}
+			if out == nil {
+				t.Fatal("expected non-nil output")
+			}
+			if out.Primary != tt.want {
+				t.Errorf("got %q, want %q", out.Primary, tt.want)
+			}
+		})
+	}
+
+	// With a URL the number is wrapped in a hyperlink, so the text is carried
+	// rather than equal.
+	withURL := &input.PRInfo{Number: 7, URL: "https://github.com/o/r/pull/7"}
+	out := seg.Render(&RenderContext{Stdin: &input.StdinData{PR: withURL}})
+	if out == nil || !strings.Contains(out.Primary, "#7") {
+		t.Errorf("expected the number inside the hyperlink, got %+v", out)
+	}
+	if out != nil && !strings.Contains(out.Primary, withURL.URL) {
+		t.Errorf("expected the URL inside the hyperlink, got %q", out.Primary)
+	}
+}
+
+func TestPRReviewSegment(t *testing.T) {
+	seg := &PRReviewSegment{}
+
+	tests := []struct {
+		name      string
+		state     string
+		wantNil   bool
+		want      string
+		wantColor string
+	}{
+		{name: "approved", state: input.ReviewApproved, want: "approved", wantColor: "#3fb950"},
+		{name: "changes requested", state: input.ReviewChangesRequested, want: "changes", wantColor: "#f85149"},
+		{name: "pending", state: input.ReviewPending, want: "pending", wantColor: "#d29922"},
+		{name: "draft", state: input.ReviewDraft, want: "draft", wantColor: "#8b949e"},
+		{name: "empty state", state: "", wantNil: true},
+		{name: "unknown state", state: "merged", wantNil: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stdin := &input.StdinData{PR: &input.PRInfo{Number: 1, ReviewState: tt.state}}
+			out := seg.Render(&RenderContext{Stdin: stdin})
+			if tt.wantNil {
+				if out != nil {
+					t.Fatalf("expected nil output, got %+v", out)
+				}
+				return
+			}
+			if out == nil {
+				t.Fatal("expected non-nil output")
+			}
+			if out.Primary != tt.want || out.Color != tt.wantColor {
+				t.Errorf("got (%q, %q), want (%q, %q)", out.Primary, out.Color, tt.want, tt.wantColor)
+			}
+		})
+	}
+
+	if out := seg.Render(&RenderContext{Stdin: &input.StdinData{}}); out != nil {
+		t.Errorf("no pr: expected nil, got %+v", out)
+	}
+	if out := seg.Render(&RenderContext{}); out != nil {
+		t.Errorf("nil stdin: expected nil, got %+v", out)
+	}
+}
+
+func TestRepoSegment(t *testing.T) {
+	seg := &RepoSegment{}
+
+	tests := []struct {
+		name    string
+		ws      *input.Workspace
+		wantNil bool
+		want    string
+	}{
+		{name: "no workspace", ws: nil, wantNil: true},
+		{name: "no repo", ws: &input.Workspace{}, wantNil: true},
+		{name: "incomplete repo", ws: &input.Workspace{Repo: &input.Repo{Host: "github.com", Owner: "o"}}, wantNil: true},
+		{
+			name: "github host is implied",
+			ws:   &input.Workspace{Repo: &input.Repo{Host: "github.com", Owner: "anthropics", Name: "claude-code"}},
+			want: "anthropics/claude-code",
+		},
+		{
+			name: "other host is shown",
+			ws:   &input.Workspace{Repo: &input.Repo{Host: "gitlab.example.test", Owner: "team", Name: "svc"}},
+			want: "gitlab.example.test/team/svc",
+		},
+		{
+			name: "no host",
+			ws:   &input.Workspace{Repo: &input.Repo{Owner: "team", Name: "svc"}},
+			want: "team/svc",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := seg.Render(&RenderContext{Stdin: &input.StdinData{Workspace: tt.ws}})
+			if tt.wantNil {
+				if out != nil {
+					t.Fatalf("expected nil output, got %+v", out)
+				}
+				return
+			}
+			if out == nil {
+				t.Fatal("expected non-nil output")
+			}
+			if out.Primary != tt.want {
+				t.Errorf("got %q, want %q", out.Primary, tt.want)
+			}
+		})
+	}
+
+	if out := seg.Render(&RenderContext{}); out != nil {
+		t.Errorf("nil stdin: expected nil, got %+v", out)
+	}
+}
+
+func TestGitWorktreeNameSegment(t *testing.T) {
+	seg := &GitWorktreeNameSegment{}
+
+	ws := &input.Workspace{GitWorktree: "overhaul"}
+	if out := seg.Render(&RenderContext{Stdin: &input.StdinData{Workspace: ws}}); out == nil || out.Primary != "overhaul" {
+		t.Errorf("got %+v, want Primary %q", out, "overhaul")
+	}
+	if out := seg.Render(&RenderContext{Stdin: &input.StdinData{Workspace: &input.Workspace{}}}); out != nil {
+		t.Errorf("not a linked worktree: expected nil, got %+v", out)
+	}
+	if out := seg.Render(&RenderContext{Stdin: &input.StdinData{}}); out != nil {
+		t.Errorf("no workspace: expected nil, got %+v", out)
+	}
+	if out := seg.Render(&RenderContext{}); out != nil {
+		t.Errorf("nil stdin: expected nil, got %+v", out)
+	}
+}
+
+func TestCompactHeadroomSegment(t *testing.T) {
+	tests := []struct {
+		name    string
+		seg     *CompactHeadroomSegment
+		cw      *input.ContextWindow
+		wantNil bool
+		want    string
+	}{
+		{
+			name: "headroom left",
+			seg:  &CompactHeadroomSegment{},
+			cw: &input.ContextWindow{
+				ContextWindowSize: 200_000,
+				CurrentUsage:      &input.CurrentUsage{CacheReadInputTokens: 100_000},
+			},
+			// 200000 - 33000 - 100000
+			want: "67k",
+		},
+		{
+			name: "past the threshold",
+			seg:  &CompactHeadroomSegment{},
+			cw: &input.ContextWindow{
+				ContextWindowSize: 200_000,
+				CurrentUsage:      &input.CurrentUsage{CacheReadInputTokens: 180_000},
+			},
+			want: "over",
+		},
+		{
+			name: "custom reserve",
+			seg:  &CompactHeadroomSegment{ReserveTokens: 50_000},
+			cw: &input.ContextWindow{
+				ContextWindowSize: 200_000,
+				CurrentUsage:      &input.CurrentUsage{InputTokens: 100_000},
+			},
+			want: "50k",
+		},
+		{
+			name:    "reserve wider than the window",
+			seg:     &CompactHeadroomSegment{ReserveTokens: 300_000},
+			cw:      &input.ContextWindow{ContextWindowSize: 200_000, CurrentUsage: &input.CurrentUsage{}},
+			wantNil: true,
+		},
+		{
+			name:    "no current usage",
+			seg:     &CompactHeadroomSegment{},
+			cw:      &input.ContextWindow{ContextWindowSize: 200_000},
+			wantNil: true,
+		},
+		{name: "no context window", seg: &CompactHeadroomSegment{}, cw: nil, wantNil: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := tt.seg.Render(&RenderContext{Stdin: &input.StdinData{ContextWindow: tt.cw}})
+			if tt.wantNil {
+				if out != nil {
+					t.Fatalf("expected nil output, got %+v", out)
+				}
+				return
+			}
+			if out == nil {
+				t.Fatal("expected non-nil output")
+			}
+			if out.Primary != tt.want {
+				t.Errorf("got %q, want %q", out.Primary, tt.want)
+			}
+		})
+	}
+
+	if out := (&CompactHeadroomSegment{}).Render(&RenderContext{}); out != nil {
+		t.Errorf("nil stdin: expected nil, got %+v", out)
 	}
 }

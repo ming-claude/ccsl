@@ -1,6 +1,9 @@
 package npm
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -10,13 +13,26 @@ import (
 	"time"
 
 	gojson "github.com/goccy/go-json"
+
+	"github.com/ming-claude/ccsl/internal/fsatomic"
 )
 
 const (
-	distTagsURL      = "https://registry.npmjs.org/-/package/@anthropic-ai/claude-code/dist-tags"
-	cacheFileName    = "npm-version.json"
-	defaultTimeoutMs = 3000
-	defaultCacheTTL  = 3600 // 1 hour
+	defaultBaseURL = "https://registry.npmjs.org/-/package/@anthropic-ai/claude-code/dist-tags"
+	cacheFileName  = "npm-version.json"
+
+	// defaultTimeoutMs must stay comfortably below the fetch stage's budget.
+	// A lookup the stage cancels tells us nothing about the registry, so it
+	// cannot open a backoff window; only a timeout we impose ourselves can.
+	defaultTimeoutMs = 600
+
+	defaultCacheTTL = 3600 // seconds
+
+	// failureTTL is how long a failed lookup suppresses the next one. Without
+	// it a blackholed network costs every render the full timeout.
+	failureTTL = 5 * time.Minute
+
+	maxBodyBytes = 64 * 1024
 )
 
 // VersionInfo holds the latest version from npm and whether an update is available.
@@ -30,26 +46,35 @@ type VersionInfo struct {
 // VersionClient checks npm for the latest Claude Code version with disk caching.
 type VersionClient struct {
 	CacheDir  string
-	CacheTTL  int // seconds
-	TimeoutMs int
+	CacheTTL  int    // seconds
+	TimeoutMs int    // per-request bound, on top of the caller's context
+	BaseURL   string // dist-tags endpoint; defaults to the npm registry
 }
 
+// cacheEnvelope is the whole persisted state: the last tags we trusted, when we
+// took them, and when a lookup last failed. Tags outlive a failure so a broken
+// network degrades to a stale answer rather than to no answer.
 type cacheEnvelope struct {
 	FetchedAt int64             `json:"fetched_at"`
 	Tags      map[string]string `json:"tags"`
+	FailedAt  int64             `json:"failed_at,omitempty"`
+	Error     string            `json:"error,omitempty"`
 }
 
 // Check returns the version info for the given channel, comparing against
-// currentVersion. If the channel is not present in npm's dist-tags, it
-// falls back to "latest". Returns nil on any failure (graceful degradation).
-func (c *VersionClient) Check(currentVersion, channel string) *VersionInfo {
+// currentVersion. If the channel is not present in npm's dist-tags, it falls
+// back to "latest".
+//
+// A non-nil error with non-nil info means the answer came from a cache that is
+// past its TTL because the lookup behind it failed.
+func (c *VersionClient) Check(ctx context.Context, currentVersion, channel string) (*VersionInfo, error) {
 	if currentVersion == "" {
-		return nil
+		return nil, nil
 	}
 
-	tags := c.getTags()
+	tags, err := c.getTags(ctx)
 	if len(tags) == 0 {
-		return nil
+		return nil, err
 	}
 
 	actualChannel := channel
@@ -59,7 +84,7 @@ func (c *VersionClient) Check(currentVersion, channel string) *VersionInfo {
 		target = tags[actualChannel]
 	}
 	if target == "" {
-		return nil
+		return nil, fmt.Errorf("npm: no version published for channel %q or latest", channel)
 	}
 
 	return &VersionInfo{
@@ -67,35 +92,70 @@ func (c *VersionClient) Check(currentVersion, channel string) *VersionInfo {
 		HasUpdate:  compareSemver(target, currentVersion) > 0,
 		CurrentVer: currentVersion,
 		Channel:    actualChannel,
-	}
+	}, err
 }
 
-func (c *VersionClient) getTags() map[string]string {
-	if cached, age := c.readCache(); cached != nil && age <= c.ttl() {
-		return cached
-	}
-
-	tags, err := c.fetchFromNpm()
-	if err != nil {
-		if cached, _ := c.readCache(); cached != nil {
-			return cached
+// getTags answers from the cache when it can and from the registry when it
+// must. Its error describes why the tags are stale, if they are.
+func (c *VersionClient) getTags(ctx context.Context) (map[string]string, error) {
+	env := c.readCache()
+	if env != nil {
+		if len(env.Tags) > 0 && age(env.FetchedAt) <= c.ttl() {
+			return env.Tags, nil
 		}
-		return nil
+		if env.FailedAt != 0 && age(env.FailedAt) <= failureTTL {
+			return env.Tags, fmt.Errorf("npm: within backoff after %s", env.Error)
+		}
 	}
 
-	_ = c.writeCache(tags)
-	return tags
+	tags, err := c.fetchTags(ctx)
+	if err == nil {
+		_ = c.writeCache(&cacheEnvelope{FetchedAt: time.Now().Unix(), Tags: tags})
+		return tags, nil
+	}
+
+	// A context that is already done means the render budget ran out, not that
+	// the registry is unreachable; recording that as a failure would silence
+	// lookups on a perfectly healthy network.
+	if ctx.Err() == nil {
+		next := &cacheEnvelope{FailedAt: time.Now().Unix(), Error: err.Error()}
+		if env != nil {
+			next.FetchedAt = env.FetchedAt
+			next.Tags = env.Tags
+		}
+		_ = c.writeCache(next)
+	}
+
+	if env != nil && len(env.Tags) > 0 {
+		return env.Tags, fmt.Errorf("npm: serving stale tags: %w", err)
+	}
+	return nil, err
 }
 
-func (c *VersionClient) fetchFromNpm() (map[string]string, error) {
-	client := &http.Client{Timeout: c.timeout()}
-	resp, err := client.Get(distTagsURL)
+func (c *VersionClient) fetchTags(ctx context.Context) (map[string]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout())
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL(), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	// The registry answers 4xx and 5xx with a JSON error object, which decodes
+	// into map[string]string exactly as cleanly as dist-tags do. Unchecked, an
+	// error page becomes the cached release list.
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("npm registry: %s", resp.Status)
+	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +164,26 @@ func (c *VersionClient) fetchFromNpm() (map[string]string, error) {
 	if err := gojson.Unmarshal(body, &tags); err != nil {
 		return nil, err
 	}
+	if !looksLikeVersion(tags["latest"]) {
+		return nil, errors.New("npm registry: response carries no usable latest tag")
+	}
 	return tags, nil
+}
+
+// looksLikeVersion is the last gate before a response is persisted for an hour:
+// anything the registry returns that does not start with a numeric component is
+// not a release list.
+func looksLikeVersion(v string) bool {
+	major, _, _ := strings.Cut(v, ".")
+	if major == "" {
+		return false
+	}
+	_, err := strconv.Atoi(major)
+	return err == nil
+}
+
+func age(unix int64) time.Duration {
+	return time.Since(time.Unix(unix, 0))
 }
 
 func (c *VersionClient) ttl() time.Duration {
@@ -123,56 +202,35 @@ func (c *VersionClient) timeout() time.Duration {
 	return time.Duration(ms) * time.Millisecond
 }
 
+func (c *VersionClient) baseURL() string {
+	if c.BaseURL != "" {
+		return c.BaseURL
+	}
+	return defaultBaseURL
+}
+
 func (c *VersionClient) cachePath() string {
 	return filepath.Join(c.CacheDir, cacheFileName)
 }
 
-func (c *VersionClient) readCache() (map[string]string, time.Duration) {
+func (c *VersionClient) readCache() *cacheEnvelope {
 	data, err := os.ReadFile(c.cachePath())
 	if err != nil {
-		return nil, 0
+		return nil
 	}
 	var env cacheEnvelope
 	if err := gojson.Unmarshal(data, &env); err != nil {
-		return nil, 0
+		return nil
 	}
-	if len(env.Tags) == 0 {
-		return nil, 0
-	}
-	age := time.Since(time.Unix(env.FetchedAt, 0))
-	return env.Tags, age
+	return &env
 }
 
-func (c *VersionClient) writeCache(tags map[string]string) error {
-	path := c.cachePath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	env := cacheEnvelope{FetchedAt: time.Now().Unix(), Tags: tags}
+func (c *VersionClient) writeCache(env *cacheEnvelope) error {
 	data, err := gojson.Marshal(env)
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	f, err := os.Create(tmp)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return os.Rename(tmp, path)
+	return fsatomic.Write(c.cachePath(), data, 0o600, 0o700)
 }
 
 // compareSemver compares two semver strings (X.Y.Z).
@@ -200,31 +258,4 @@ func parseSemver(v string) [3]int {
 		parts[i], _ = strconv.Atoi(s)
 	}
 	return parts
-}
-
-// ReadChannel returns the auto-update channel configured in
-// <home>/.claude/settings.json's autoUpdatesChannel field.
-// Returns "latest" on any failure (missing file, invalid JSON,
-// missing or empty field) for graceful fallback.
-func ReadChannel(home string) string {
-	const fallback = "latest"
-	if home == "" {
-		return fallback
-	}
-
-	data, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
-	if err != nil {
-		return fallback
-	}
-
-	var settings struct {
-		AutoUpdatesChannel string `json:"autoUpdatesChannel"`
-	}
-	if err := gojson.Unmarshal(data, &settings); err != nil {
-		return fallback
-	}
-	if settings.AutoUpdatesChannel == "" {
-		return fallback
-	}
-	return settings.AutoUpdatesChannel
 }

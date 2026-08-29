@@ -9,12 +9,8 @@ import (
 
 // RunConfig launches the TUI configuration interface.
 func RunConfig() error {
-	cfg, userCfg, err := config.LoadWithUserConfig()
-	if err != nil {
-		return err
-	}
-	m := tui.NewModel(cfg, userCfg)
-	p := tea.NewProgram(m, tea.WithAltScreen())
-	_, err = p.Run()
+	cfg, userCfg := config.LoadWithUserConfig()
+	p := tea.NewProgram(tui.NewModel(cfg, userCfg), tea.WithAltScreen())
+	_, err := p.Run()
 	return err
 }

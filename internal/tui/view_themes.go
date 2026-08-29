@@ -20,6 +20,7 @@ type themesView struct {
 	entries []themeItem
 	cursor  int
 	active  string
+	cfg     *config.Config
 	userCfg *config.UserConfig
 }
 
@@ -54,10 +55,19 @@ func newThemesView(cfg *config.Config, userCfg *config.UserConfig) *themesView {
 		})
 	}
 
+	// The chosen theme is what the list marks active, not the resolved one:
+	// on a terminal without truecolor a block theme resolves to its plain
+	// variant, and the user's choice is still the block one.
+	active := userCfg.Theme
+	if active == "" {
+		active = cfg.Theme
+	}
+
 	return &themesView{
 		entries: entries,
 		cursor:  0,
-		active:  cfg.Theme,
+		active:  active,
+		cfg:     cfg,
 		userCfg: userCfg,
 	}
 }
@@ -68,7 +78,7 @@ func (v *themesView) HelpKeys() string {
 	return "j/k: navigate | Enter: apply theme | Esc: back | q: quit"
 }
 
-func (v *themesView) Update(msg tea.Msg, cfg *config.Config) (View, tea.Cmd, ViewAction) {
+func (v *themesView) Update(msg tea.Msg) (View, tea.Cmd, ViewAction) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		switch msg.String() {
@@ -85,21 +95,8 @@ func (v *themesView) Update(msg tea.Msg, cfg *config.Config) (View, tea.Cmd, Vie
 				return v, nil, ViewNone
 			}
 			entry := v.entries[v.cursor]
-			theme, err := config.LoadTheme(entry.name)
-			if err != nil {
-				return v, nil, ViewNone
-			}
-			cfg.Theme = entry.name
-			cfg.ThemeColors = make(map[string]config.SegmentColor, len(theme.Colors))
-			for k, c := range theme.Colors {
-				cfg.ThemeColors[k] = c
-			}
-			if theme.Separator != nil {
-				cfg.Separator = *theme.Separator
-				cfg.SeparatorSet = true
-			}
-			// Sync userCfg.
 			v.userCfg.Theme = entry.name
+			*v.cfg = *config.Resolve(v.userCfg)
 			v.active = entry.name
 			return v, nil, ViewDirty
 		case "esc":
@@ -116,11 +113,7 @@ func (v *themesView) View(ctx ViewContext) string {
 
 	// Preview with currently highlighted theme.
 	if v.cursor < len(v.entries) {
-		entry := v.entries[v.cursor]
-		previewCfg := buildThemePreviewConfig(entry.name)
-		if previewCfg != nil {
-			b.WriteString(previewBox(previewCfg, ctx.Width, 6))
-		}
+		b.WriteString(previewBox(v.previewConfig(v.entries[v.cursor].name), ctx.Width, 6))
 	}
 	b.WriteString("\n\n")
 
@@ -133,7 +126,7 @@ func (v *themesView) View(ctx ViewContext) string {
 	for i, entry := range v.entries {
 		cursor := "  "
 		if i == v.cursor {
-			cursor = cursorStyle.Render("\u25b6 ")
+			cursor = cursorStyle.Render("▶ ")
 		}
 		active := ""
 		if entry.name == v.active {
@@ -159,11 +152,11 @@ func (v *themesView) View(ctx ViewContext) string {
 	return b.String()
 }
 
-// buildThemePreviewConfig builds a temporary Config for previewing a theme.
-func buildThemePreviewConfig(themeName string) *config.Config {
-	cfg, err := config.Resolve(&config.UserConfig{Theme: themeName})
-	if err != nil {
-		return nil
-	}
-	return cfg
+// previewConfig resolves the user's own configuration with one theme swapped
+// in. Resolving a bare UserConfig instead would preview the theme against the
+// default layout, which is not the one the user is choosing it for.
+func (v *themesView) previewConfig(themeName string) *config.Config {
+	uc := *v.userCfg
+	uc.Theme = themeName
+	return config.Resolve(&uc)
 }

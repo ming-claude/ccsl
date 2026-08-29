@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	gojson "github.com/goccy/go-json"
@@ -10,10 +11,7 @@ import (
 
 func TestResolve_DefaultsWhenNilUserConfig(t *testing.T) {
 	t.Setenv("COLORTERM", "truecolor")
-	cfg, err := Resolve(nil)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	cfg := Resolve(nil)
 
 	// Default preset/theme/style.
 	if cfg.Preset != "standard" {
@@ -41,9 +39,10 @@ func TestResolve_DefaultsWhenNilUserConfig(t *testing.T) {
 		t.Error("expected SeparatorSet=true from block theme with explicit separator")
 	}
 
-	// Disabled should be empty for standard preset with no user overrides.
-	if len(cfg.Disabled) != 0 {
-		t.Errorf("got %d disabled entries, want 0", len(cfg.Disabled))
+	// With no user overrides the effective disabled set is exactly the
+	// preset's own.
+	if len(cfg.Disabled) != len(cfg.PresetDisabled) {
+		t.Errorf("got %d disabled entries, want the preset's %d", len(cfg.Disabled), len(cfg.PresetDisabled))
 	}
 }
 
@@ -56,10 +55,7 @@ func TestResolve_ValidUserConfig(t *testing.T) {
 		DisabledSegments: []string{"speed"},
 	}
 
-	cfg, err := Resolve(uc)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	cfg := Resolve(uc)
 
 	if cfg.Preset != "full" {
 		t.Errorf("got preset %q, want %q", cfg.Preset, "full")
@@ -96,10 +92,7 @@ func TestResolve_SnapshotFlag(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg, err := Resolve(tt.uc)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			cfg := Resolve(tt.uc)
 			if cfg.Snapshot != tt.want {
 				t.Errorf("cfg.Snapshot = %v, want %v", cfg.Snapshot, tt.want)
 			}
@@ -114,10 +107,7 @@ func TestResolve_PresetDisabledMergesWithUserDisabled(t *testing.T) {
 		DisabledSegments: []string{"context.length", "extra.nonexistent"},
 	}
 
-	cfg, err := Resolve(uc)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	cfg := Resolve(uc)
 
 	// Should have all preset disabled entries.
 	presetDisabled := []string{"git.changes", "git.insertions", "git.deletions", "git.worktree", "context.length", "context.pct"}
@@ -138,30 +128,30 @@ func TestResolve_PresetDisabledMergesWithUserDisabled(t *testing.T) {
 	}
 }
 
+// Each preset's row count is a design decision worth pinning. Which children
+// it switches off is not — that is tuning, and TestRegistryInvariants in
+// internal/pipeline already proves every disabled key names something real.
 func TestResolve_DifferentPresets(t *testing.T) {
 	tests := []struct {
-		preset       string
-		wantLines    int
-		wantDisabled int // number of disabled entries from preset alone
+		preset    string
+		wantLines int
 	}{
-		{"minimal", 1, 6},
-		{"standard", 3, 0},
-		{"full", 6, 0},
-		{"dev", 5, 0},
+		{"minimal", 1},
+		{"standard", 3},
+		{"full", 6},
+		{"dev", 5},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.preset, func(t *testing.T) {
-			uc := &UserConfig{Preset: tt.preset}
-			cfg, err := Resolve(uc)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			cfg := Resolve(&UserConfig{Preset: tt.preset})
 			if len(cfg.Lines) != tt.wantLines {
 				t.Errorf("got %d lines, want %d", len(cfg.Lines), tt.wantLines)
 			}
-			if len(cfg.Disabled) != tt.wantDisabled {
-				t.Errorf("got %d disabled, want %d", len(cfg.Disabled), tt.wantDisabled)
+			for key := range cfg.PresetDisabled {
+				if !cfg.Disabled[key] {
+					t.Errorf("preset disabled %q but it is missing from the effective set", key)
+				}
 			}
 		})
 	}
@@ -172,10 +162,7 @@ func TestResolve_NonexistentDisabledSegmentSilentlyIgnored(t *testing.T) {
 		DisabledSegments: []string{"nonexistent.group", "also.fake"},
 	}
 
-	cfg, err := Resolve(uc)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	cfg := Resolve(uc)
 
 	// Non-existent segments are just passed through into the disabled map.
 	if !cfg.Disabled["nonexistent.group"] {
@@ -218,53 +205,28 @@ func TestLoadPreset_Unknown(t *testing.T) {
 	}
 }
 
+// Which groups a theme must colour is derived from the segment registry by
+// TestRegistryInvariants in internal/pipeline, which can see both packages.
+// This one only checks the properties a theme has on its own.
 func TestLoadTheme_AllThemes(t *testing.T) {
-	expectedGroups := []string{
-		"model", "git", "context", "tokens", "cost", "usage_5hour", "usage_weekly",
-		"version", "session", "speed", "diff", "activity", "live", "cwd", "env", "clock",
-	}
-
 	for _, name := range ListThemes() {
 		t.Run(name, func(t *testing.T) {
 			theme, err := LoadTheme(name)
 			if err != nil {
-				t.Fatalf("unexpected error loading theme %q: %v", name, err)
+				t.Fatalf("LoadTheme(%q): %v", name, err)
 			}
 			if len(theme.Colors) == 0 {
-				t.Error("theme should have colors")
+				t.Fatal("theme defines no colours")
 			}
-
-			// Verify all 16 groups are present.
-			for _, grp := range expectedGroups {
-				if _, ok := theme.Colors[grp]; !ok {
-					t.Errorf("theme missing group color %q", grp)
+			for group, c := range theme.Colors {
+				if c.Fg == "" {
+					t.Errorf("group %q has no foreground", group)
 				}
-			}
-
-			// Verify exactly 16 color entries (no leftover old segment keys).
-			if len(theme.Colors) != 16 {
-				t.Errorf("got %d color entries, want 16", len(theme.Colors))
-			}
-
-			if theme.Variant == "block" {
-				if c, ok := theme.Colors["model"]; ok {
-					if c.Bg == "" {
-						t.Error("block theme model color should have bg set")
-					}
+				if theme.Variant == "block" && c.Bg == "" {
+					t.Errorf("group %q has no background in a block theme", group)
 				}
-			}
-
-			// Verify groups with semantic roles have positive and negative set.
-			for _, grp := range []string{"git", "diff"} {
-				c, ok := theme.Colors[grp]
-				if !ok {
-					continue
-				}
-				if c.Positive == "" {
-					t.Errorf("theme %q group %q should have positive color", name, grp)
-				}
-				if c.Negative == "" {
-					t.Errorf("theme %q group %q should have negative color", name, grp)
+				if theme.Variant != "block" && c.Bg != "" {
+					t.Errorf("group %q sets a background in a non-block theme", group)
 				}
 			}
 		})
@@ -283,10 +245,7 @@ func TestResolve_FallbackOnMissingTheme(t *testing.T) {
 	uc := &UserConfig{
 		Theme: "nonexistent-theme",
 	}
-	cfg, err := Resolve(uc)
-	if err != nil {
-		t.Fatalf("expected fallback to default theme, got error: %v", err)
-	}
+	cfg := Resolve(uc)
 	if cfg.Theme != defaultTheme {
 		t.Errorf("got theme %q after fallback, want %q", cfg.Theme, defaultTheme)
 	}
@@ -328,45 +287,6 @@ func TestSegmentColor_UnmarshalJSON_Object(t *testing.T) {
 	}
 }
 
-func TestSegmentColor_UnmarshalJSON_ObjectWithSemanticRoles(t *testing.T) {
-	var c SegmentColor
-	if err := c.UnmarshalJSON([]byte(`{"fg": "#98d885", "bg": "#2d4530", "positive": "#98d885", "negative": "#e87070"}`)); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if c.Fg != "#98d885" {
-		t.Errorf("got fg %q, want %q", c.Fg, "#98d885")
-	}
-	if c.Bg != "#2d4530" {
-		t.Errorf("got bg %q, want %q", c.Bg, "#2d4530")
-	}
-	if c.Positive != "#98d885" {
-		t.Errorf("got positive %q, want %q", c.Positive, "#98d885")
-	}
-	if c.Negative != "#e87070" {
-		t.Errorf("got negative %q, want %q", c.Negative, "#e87070")
-	}
-}
-
-func TestSegmentColor_UnmarshalJSON_NonBlockWithSemanticRoles(t *testing.T) {
-	// Non-block themes can also have semantic roles (object form without bg).
-	var c SegmentColor
-	if err := c.UnmarshalJSON([]byte(`{"fg": "#98d885", "positive": "#98d885", "negative": "#e87070"}`)); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if c.Fg != "#98d885" {
-		t.Errorf("got fg %q, want %q", c.Fg, "#98d885")
-	}
-	if c.Bg != "" {
-		t.Errorf("got bg %q, want empty", c.Bg)
-	}
-	if c.Positive != "#98d885" {
-		t.Errorf("got positive %q, want %q", c.Positive, "#98d885")
-	}
-	if c.Negative != "#e87070" {
-		t.Errorf("got negative %q, want %q", c.Negative, "#e87070")
-	}
-}
-
 func TestSegmentColor_MarshalJSON_FgOnly(t *testing.T) {
 	c := SegmentColor{Fg: "red"}
 	data, err := c.MarshalJSON()
@@ -391,39 +311,6 @@ func TestSegmentColor_MarshalJSON_WithBg(t *testing.T) {
 	}
 	if m["fg"] != "#282c34" || m["bg"] != "#c678dd" {
 		t.Errorf("got %s, want fg=#282c34 bg=#c678dd", data)
-	}
-}
-
-func TestSegmentColor_MarshalJSON_WithSemanticRoles(t *testing.T) {
-	c := SegmentColor{Fg: "#98d885", Bg: "#2d4530", Positive: "#98d885", Negative: "#e87070"}
-	data, err := c.MarshalJSON()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	// Should be object form with all fields.
-	var roundtrip SegmentColor
-	if err := gojson.Unmarshal(data, &roundtrip); err != nil {
-		t.Fatalf("should be valid JSON: %v", err)
-	}
-	if roundtrip.Fg != "#98d885" || roundtrip.Bg != "#2d4530" {
-		t.Errorf("got fg=%q bg=%q, want fg=#98d885 bg=#2d4530", roundtrip.Fg, roundtrip.Bg)
-	}
-	if roundtrip.Positive != "#98d885" || roundtrip.Negative != "#e87070" {
-		t.Errorf("got positive=%q negative=%q, want positive=#98d885 negative=#e87070", roundtrip.Positive, roundtrip.Negative)
-	}
-}
-
-func TestSegmentColor_MarshalJSON_PositiveNegativeOnlyUsesObjectForm(t *testing.T) {
-	// Even without Bg, having Positive should use object form.
-	c := SegmentColor{Fg: "#98d885", Positive: "#98d885", Negative: "#e87070"}
-	data, err := c.MarshalJSON()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	// Should NOT be a simple string since semantic roles are set.
-	var s string
-	if err := gojson.Unmarshal(data, &s); err == nil {
-		t.Errorf("expected object form, got string %q", s)
 	}
 }
 
@@ -528,10 +415,7 @@ func TestSaveAndLoad_Roundtrip(t *testing.T) {
 		}
 	}
 	// Resolve from loaded UserConfig and verify runtime config.
-	cfg, err := Resolve(loaded)
-	if err != nil {
-		t.Fatalf("resolve error: %v", err)
-	}
+	cfg := Resolve(loaded)
 	if cfg.Preset != "dev" {
 		t.Errorf("resolved preset: got %q, want %q", cfg.Preset, "dev")
 	}
@@ -611,10 +495,7 @@ func TestResolve_DowngradesBlockThemeWhenNoTruecolor(t *testing.T) {
 	t.Setenv("FORCE_COLOR", "")
 
 	uc := &UserConfig{Theme: "catppuccin-block"}
-	cfg, err := Resolve(uc)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	cfg := Resolve(uc)
 	if cfg.Theme != "catppuccin" {
 		t.Errorf("got theme %q, want %q (downgraded)", cfg.Theme, "catppuccin")
 	}
@@ -629,28 +510,70 @@ func TestResolve_KeepsBlockThemeWhenTruecolor(t *testing.T) {
 	t.Setenv("FORCE_COLOR", "")
 
 	uc := &UserConfig{Theme: "catppuccin-block"}
-	cfg, err := Resolve(uc)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	cfg := Resolve(uc)
 	if cfg.Theme != "catppuccin-block" {
 		t.Errorf("got theme %q, want %q (kept)", cfg.Theme, "catppuccin-block")
 	}
 }
 
-func TestResolve_KeepsBlockThemeWhenNoNonBlockVariant(t *testing.T) {
+// Every block theme must have a non-block counterpart to downgrade to on a
+// terminal without truecolor, or its users are left staring at near-black
+// blocks. This walks the whole set rather than naming one theme.
+func TestResolve_EveryBlockThemeDowngrades(t *testing.T) {
 	t.Setenv("TERM", "xterm")
 	t.Setenv("COLORTERM", "")
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("FORCE_COLOR", "")
 
-	uc := &UserConfig{Theme: "solarized-light-block"}
-	cfg, err := Resolve(uc)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	for _, name := range ListThemes() {
+		plain, found := strings.CutSuffix(name, "-block")
+		if !found {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			cfg := Resolve(&UserConfig{Theme: name})
+			if cfg.Theme != plain {
+				t.Errorf("theme %q downgraded to %q, want %q", name, cfg.Theme, plain)
+			}
+			for group, c := range cfg.ThemeColors {
+				if c.Bg != "" {
+					t.Errorf("downgraded theme still sets a background for %q: %q", group, c.Bg)
+				}
+			}
+		})
 	}
-	if cfg.Theme != "solarized-light-block" {
-		t.Errorf("got theme %q, want %q (graceful degradation)", cfg.Theme, "solarized-light-block")
+}
+
+// A block variant inherits every foreground from its base and adds only
+// backgrounds, so the two must agree on foregrounds group for group.
+func TestLoadTheme_BlockInheritsBaseForegrounds(t *testing.T) {
+	for _, name := range ListThemes() {
+		plain, found := strings.CutSuffix(name, "-block")
+		if !found {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			block, err := LoadTheme(name)
+			if err != nil {
+				t.Fatalf("LoadTheme(%q): %v", name, err)
+			}
+			base, err := LoadTheme(plain)
+			if err != nil {
+				t.Fatalf("LoadTheme(%q): %v", plain, err)
+			}
+			if len(block.Colors) != len(base.Colors) {
+				t.Fatalf("%q defines %d groups, base %q defines %d", name, len(block.Colors), plain, len(base.Colors))
+			}
+			for group, bc := range base.Colors {
+				got := block.Colors[group]
+				if got.Fg != bc.Fg {
+					t.Errorf("group %q: block fg %q, base fg %q", group, got.Fg, bc.Fg)
+				}
+				if got.Bg == "" {
+					t.Errorf("group %q: block variant has no background", group)
+				}
+			}
+		})
 	}
 }
 
@@ -661,10 +584,7 @@ func TestResolve_NonBlockThemeUnaffected(t *testing.T) {
 	t.Setenv("FORCE_COLOR", "")
 
 	uc := &UserConfig{Theme: "catppuccin"}
-	cfg, err := Resolve(uc)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	cfg := Resolve(uc)
 	if cfg.Theme != "catppuccin" {
 		t.Errorf("got theme %q, want %q (unchanged)", cfg.Theme, "catppuccin")
 	}

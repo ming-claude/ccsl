@@ -9,39 +9,18 @@ import (
 	_ "github.com/ming-claude/ccsl/internal/style" // register icons
 )
 
-func buildTestConfig(presetName, themeName string) *config.Config {
-	preset, err := config.LoadPreset(presetName)
-	if err != nil {
-		return nil
-	}
-	theme, err := config.LoadTheme(themeName)
-	if err != nil {
-		return nil
-	}
-	themeColors := make(map[string]config.SegmentColor, len(theme.Colors))
-	for k, v := range theme.Colors {
-		themeColors[k] = v
-	}
-	var sep string
-	var sepSet bool
-	if theme.Separator != nil {
-		sep = *theme.Separator
-		sepSet = true
-	}
-	disabled := make(map[string]bool)
-	for _, s := range preset.Disabled {
-		disabled[s] = true
-	}
-	return &config.Config{
-		Preset:       presetName,
-		Theme:        themeName,
-		Style:        "nerd-font",
-		Lines:        preset.Lines,
-		Disabled:     disabled,
-		ThemeColors:  themeColors,
-		Separator:    sep,
-		SeparatorSet: sepSet,
-	}
+// buildTestConfig resolves a configuration the same way the binary does, so
+// these tests cannot pass against a merge that only exists in the test file.
+func buildTestConfig(t *testing.T, presetName, themeName string) *config.Config {
+	t.Helper()
+	// Resolve downgrades a block theme on a terminal that cannot paint one,
+	// and these tests are about the themes as they are written.
+	t.Setenv("COLORTERM", "truecolor")
+	return config.Resolve(&config.UserConfig{
+		Preset: presetName,
+		Theme:  themeName,
+		Style:  "nerd-font",
+	})
 }
 
 func TestBuildPreview_LineCount(t *testing.T) {
@@ -57,10 +36,7 @@ func TestBuildPreview_LineCount(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.preset, func(t *testing.T) {
-			cfg := buildTestConfig(tt.preset, "catppuccin-block")
-			if cfg == nil {
-				t.Fatal("failed to build test config")
-			}
+			cfg := buildTestConfig(t, tt.preset, "catppuccin-block")
 			lines := buildPreview(cfg, 120)
 			if len(lines) != tt.wantLines {
 				t.Errorf("expected %d lines, got %d", tt.wantLines, len(lines))
@@ -75,10 +51,7 @@ func TestBuildPreview_LineCount(t *testing.T) {
 }
 
 func TestBuildPreview_ContainsANSI(t *testing.T) {
-	cfg := buildTestConfig("standard", "catppuccin-block")
-	if cfg == nil {
-		t.Fatal("failed to build test config")
-	}
+	cfg := buildTestConfig(t, "standard", "catppuccin-block")
 	lines := buildPreview(cfg, 120)
 	for i, line := range lines {
 		if !strings.Contains(line, "\x1b[") {
@@ -88,10 +61,7 @@ func TestBuildPreview_ContainsANSI(t *testing.T) {
 }
 
 func TestBuildPreview_DisabledGroup(t *testing.T) {
-	cfg := buildTestConfig("standard", "catppuccin-block")
-	if cfg == nil {
-		t.Fatal("failed to build test config")
-	}
+	cfg := buildTestConfig(t, "standard", "catppuccin-block")
 	// Disable all groups on line 1 except model.
 	cfg.Disabled["cwd"] = true
 	cfg.Disabled["git"] = true
@@ -109,10 +79,7 @@ func TestBuildPreview_DisabledGroup(t *testing.T) {
 }
 
 func TestBuildPreview_AllGroupsDisabled(t *testing.T) {
-	cfg := buildTestConfig("minimal", "catppuccin-block")
-	if cfg == nil {
-		t.Fatal("failed to build test config")
-	}
+	cfg := buildTestConfig(t, "minimal", "catppuccin-block")
 	// Disable all groups in the minimal preset.
 	for _, line := range cfg.Lines {
 		for _, group := range line {
@@ -129,10 +96,7 @@ func TestBuildPreview_AllGroupsDisabled(t *testing.T) {
 }
 
 func TestBuildPreview_TokensFormat(t *testing.T) {
-	cfg := buildTestConfig("standard", "catppuccin-block")
-	if cfg == nil {
-		t.Fatal("failed to build test config")
-	}
+	cfg := buildTestConfig(t, "standard", "catppuccin-block")
 
 	lines := buildPreview(cfg, 200)
 
@@ -155,10 +119,7 @@ func TestBuildPreview_TokensFormat(t *testing.T) {
 }
 
 func TestBuildPreview_NonBlockTheme(t *testing.T) {
-	cfg := buildTestConfig("standard", "catppuccin")
-	if cfg == nil {
-		t.Fatal("failed to build test config")
-	}
+	cfg := buildTestConfig(t, "standard", "catppuccin")
 	lines := buildPreview(cfg, 120)
 	if len(lines) != 3 {
 		t.Errorf("expected 3 lines, got %d", len(lines))
@@ -180,5 +141,46 @@ func TestBuildPreview_EmptyLines(t *testing.T) {
 	lines := buildPreview(cfg, 120)
 	if lines != nil {
 		t.Errorf("expected nil for empty lines, got %d lines", len(lines))
+	}
+}
+
+// A preview built from a bare UserConfig would show the theme against the
+// default layout — never the one the user is choosing it for.
+func TestThemesView_PreviewKeepsTheUsersLayout(t *testing.T) {
+	t.Setenv("COLORTERM", "truecolor")
+	uc := &config.UserConfig{Preset: "minimal", Theme: "catppuccin-block"}
+	cfg := config.Resolve(uc)
+	v := newThemesView(cfg, uc)
+
+	preview := v.previewConfig("nord-block")
+	if preview.Theme != "nord-block" {
+		t.Errorf("preview theme = %q, want nord-block", preview.Theme)
+	}
+	if preview.Preset != "minimal" {
+		t.Errorf("preview preset = %q, want minimal", preview.Preset)
+	}
+	if len(preview.Lines) != 1 {
+		t.Errorf("preview has %d lines, want the minimal preset's 1", len(preview.Lines))
+	}
+	if !preview.Disabled["git.changes"] {
+		t.Error("preview lost the preset's disabled segments")
+	}
+}
+
+func TestPresetsView_PreviewKeepsTheUsersTheme(t *testing.T) {
+	t.Setenv("COLORTERM", "truecolor")
+	uc := &config.UserConfig{Preset: "minimal", Theme: "gruvbox", DisabledSegments: []string{"cost"}}
+	cfg := config.Resolve(uc)
+	v := newPresetsView(cfg, uc)
+
+	preview := v.previewConfig("full")
+	if preview.Theme != "gruvbox" {
+		t.Errorf("preview theme = %q, want gruvbox", preview.Theme)
+	}
+	if len(preview.Lines) != 6 {
+		t.Errorf("preview has %d lines, want the full preset's 6", len(preview.Lines))
+	}
+	if !preview.Disabled["cost"] {
+		t.Error("preview lost the user's own disabled segments")
 	}
 }

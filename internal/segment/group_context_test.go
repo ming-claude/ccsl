@@ -14,7 +14,7 @@ func TestContextGroup_FullRender(t *testing.T) {
 				TotalInputTokens:  5000,
 				TotalOutputTokens: 1000,
 				ContextWindowSize: 200000,
-				UsedPercentage:    42,
+				UsedPercentage:    intPtr(42),
 				CurrentUsage: &input.CurrentUsage{
 					InputTokens:              3000,
 					OutputTokens:             500,
@@ -27,10 +27,7 @@ func TestContextGroup_FullRender(t *testing.T) {
 	}
 
 	g := &ContextGroup{}
-	out, err := g.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := g.Render(ctx)
 	if out == nil {
 		t.Fatal("expected non-nil output")
 	}
@@ -52,7 +49,7 @@ func TestContextGroup_DisablePct(t *testing.T) {
 				TotalInputTokens:  5000,
 				TotalOutputTokens: 1000,
 				ContextWindowSize: 200000,
-				UsedPercentage:    42,
+				UsedPercentage:    intPtr(42),
 			},
 		},
 		Style: StylePlain,
@@ -62,10 +59,7 @@ func TestContextGroup_DisablePct(t *testing.T) {
 	}
 
 	g := &ContextGroup{}
-	out, err := g.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := g.Render(ctx)
 	if out == nil {
 		t.Fatal("expected non-nil output")
 	}
@@ -81,10 +75,7 @@ func TestContextGroup_NilStdin(t *testing.T) {
 	}
 
 	g := &ContextGroup{}
-	out, err := g.Render(ctx)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out := g.Render(ctx)
 	if out != nil {
 		t.Fatalf("expected nil output, got %+v", out)
 	}

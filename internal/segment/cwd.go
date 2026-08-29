@@ -7,23 +7,18 @@ import (
 // CWDSegment displays the last N path components of the current working directory.
 type CWDSegment struct{}
 
-func (s *CWDSegment) Name() string         { return "cwd" }
-func (s *CWDSegment) DefaultTitle() string { return "" }
-func (s *CWDSegment) DefaultIcon(m StyleMode) string {
-	return resolveIcon("cwd", m)
-}
-func (s *CWDSegment) DefaultPriority() int { return 4 }
+func (s *CWDSegment) Name() string { return "cwd" }
 
-func (s *CWDSegment) Render(ctx *RenderContext) (*SegmentOutput, error) {
-	stdin := ctx.Stdin
-	if stdin == nil || stdin.CWD == "" {
-		return nil, nil
+func (s *CWDSegment) Render(ctx *RenderContext) *SegmentOutput {
+	dir := ctx.Stdin.Dir()
+	if dir == "" {
+		return nil
 	}
 	return &SegmentOutput{
-		Primary:    lastNComponents(stdin.CWD, 2),
+		Primary:    lastNComponents(dir, 2),
 		IsVariable: true,
 		MinWidth:   12,
-	}, nil
+	}
 }
 
 // lastNComponents returns the last n path components of a path.

@@ -11,6 +11,8 @@ func init() {
 var icons = map[string]map[segment.StyleMode]string{
 	"model":        {segment.StylePlain: ">", segment.StyleNerdFont: "\U000F167A", segment.StylePowerline: "\U000F167A"},    // nf-md-head_cog
 	"git":          {segment.StylePlain: "*", segment.StyleNerdFont: "\U000F02A2", segment.StylePowerline: "\U000F02A2"},    // nf-md-git
+	"pr":           {segment.StylePlain: "PR:", segment.StyleNerdFont: "\uf407", segment.StylePowerline: "\uf407"},          // nf-oct-git_pull_request
+	"repo":         {segment.StylePlain: "R:", segment.StyleNerdFont: "\uf401", segment.StylePowerline: "\uf401"},           // nf-oct-repo
 	"context":      {segment.StylePlain: "Ctx:", segment.StyleNerdFont: "\U000F035B", segment.StylePowerline: "\U000F035B"}, // nf-md-chip
 	"tokens":       {segment.StylePlain: "Tok:", segment.StyleNerdFont: "\U000F0BCD", segment.StylePowerline: "\U000F0BCD"}, // nf-md-pound_box
 	"cost":         {segment.StylePlain: "$", segment.StyleNerdFont: "\uef8d", segment.StylePowerline: "\uef8d"},            // nf-fa-sack_dollar

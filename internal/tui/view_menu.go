@@ -67,7 +67,7 @@ func (m *menuView) HelpKeys() string {
 	return "j/k: navigate | Enter: select | S: save | q/Esc: quit"
 }
 
-func (m *menuView) Update(msg tea.Msg, _ *config.Config) (View, tea.Cmd, ViewAction) {
+func (m *menuView) Update(msg tea.Msg) (View, tea.Cmd, ViewAction) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		switch msg.String() {

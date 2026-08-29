@@ -6,14 +6,26 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
-
-	"golang.org/x/sync/errgroup"
 )
 
-const gitTimeout = 1 * time.Second
+const (
+	// gitCommandTimeout bounds one command. The caller's context already
+	// carries the whole fetch stage's deadline; this only keeps one slow
+	// command from spending all of it.
+	gitCommandTimeout = 1 * time.Second
+
+	// gitWaitDelay is how long Wait tolerates an output pipe that outlives the
+	// child it belonged to.
+	gitWaitDelay = 200 * time.Millisecond
+
+	// maxRepoSearchDepth bounds the walk towards the filesystem root.
+	maxRepoSearchDepth = 64
+)
 
 // GitData holds parsed git repository status information.
 type GitData struct {
@@ -30,11 +42,54 @@ type GitData struct {
 	IsClean    bool   `json:"is_clean"`
 }
 
-// runGit executes a git command in the given directory with a timeout.
+// gitBinary is the git to exec, resolved once per process.
+//
+// On macOS the git on PATH is /usr/bin/git, Apple's xcrun shim: it resolves the
+// active developer directory and execs the real binary, which measures at ~4ms
+// per invocation — more than the status call itself spends reading the index.
+// Resolving the developer directory here, from the same sources xcrun consults,
+// spends that once and execs the same binary the shim would have chosen.
+var gitBinary = sync.OnceValue(func() string {
+	path, err := exec.LookPath("git")
+	if err != nil {
+		return "git"
+	}
+	if runtime.GOOS != "darwin" || path != "/usr/bin/git" {
+		return path
+	}
+	for _, dir := range []string{
+		os.Getenv("DEVELOPER_DIR"),
+		"/var/db/xcode_select_link",
+		"/Library/Developer/CommandLineTools",
+	} {
+		if dir == "" {
+			continue
+		}
+		candidate := filepath.Join(dir, "usr", "bin", "git")
+		if fi, err := os.Stat(candidate); err == nil && !fi.IsDir() && fi.Mode().Perm()&0o111 != 0 {
+			return candidate
+		}
+	}
+	return path
+})
+
+// runGit executes a git command in the given directory.
 func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
-	fullArgs := append([]string{"--no-optional-locks"}, args...)
-	cmd := exec.CommandContext(ctx, "git", fullArgs...)
+	ctx, cancel := context.WithTimeout(ctx, gitCommandTimeout)
+	defer cancel()
+
+	// --no-optional-locks keeps a status call from taking index.lock, which
+	// would otherwise race whatever git command the user is running.
+	full := append([]string{"--no-optional-locks"}, args...)
+	cmd := exec.CommandContext(ctx, gitBinary(), full...)
 	cmd.Dir = cwd
+	// Cancelling the context signals the child only. Output() reads through a
+	// pipe, and Wait blocks until that pipe closes — which a descendant holding
+	// the inherited write end (an fsmonitor daemon, a hook, a credential
+	// helper) can defer indefinitely. WaitDelay is what makes the deadline
+	// above an actual bound.
+	cmd.WaitDelay = gitWaitDelay
+
 	out, err := cmd.Output()
 	if err != nil {
 		return "", err
@@ -44,9 +99,11 @@ func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
 
 // isGitRepo walks up from dir looking for a .git entry (directory for a
 // regular repo, file for a worktree or submodule). This lets GetData bail
-// out without forking git for directories outside any repository.
+// out without forking git for directories outside any repository. The walk
+// stops at maxRepoSearchDepth so a pathological path cannot turn a status
+// line into an unbounded sequence of stat calls.
 func isGitRepo(dir string) bool {
-	for {
+	for range maxRepoSearchDepth {
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 			return true
 		}
@@ -56,79 +113,76 @@ func isGitRepo(dir string) bool {
 		}
 		dir = parent
 	}
+	return false
 }
 
 // GetData collects git repository data for the given working directory.
 // Returns nil, nil if the directory is not inside a git repository.
-func GetData(cwd string, timing map[string]int64) (*GitData, error) {
+//
+// The two commands run concurrently because git's own startup dominates them:
+// each fork costs ~9ms against ~2-8ms of repository work, so overlapping them
+// renders in the time of the slower one. A non-nil error with non-nil data
+// means part of the data is missing and the rest is usable.
+func GetData(ctx context.Context, cwd string) (*GitData, error) {
 	if !isGitRepo(cwd) {
 		return nil, nil
 	}
 
+	// Each goroutine writes a disjoint set of fields; Wait publishes them.
 	data := &GitData{}
-	g, ctx := errgroup.WithContext(context.Background())
+	var statusErr, diffErr error
+	var wg sync.WaitGroup
+	wg.Add(2)
 
-	// Per-goroutine timing captured in local vars to avoid concurrent map writes.
-	var tStatus, tDiff int64
-
-	// 1. git status --porcelain=v2 -b → branch, ahead/behind, file changes.
-	// Repository existence was already checked by isGitRepo; a failure here
-	// means a corrupted index, permission error, or missing git binary, and
-	// we degrade to empty data rather than propagating.
-	var statusFailed bool
-	g.Go(func() error {
-		t0 := time.Now()
-		defer func() { tStatus = time.Since(t0).Milliseconds() }()
-		ctx, cancel := context.WithTimeout(ctx, gitTimeout)
-		defer cancel()
+	// Branch, ahead/behind, and per-file change counts.
+	go func() {
+		defer wg.Done()
 		out, err := runGit(ctx, cwd, "status", "--porcelain=v2", "-b")
 		if err != nil {
-			statusFailed = true
-			return nil
+			statusErr = err
+			return
 		}
 		oid := parseStatusV2(out, data)
-
-		// Detached HEAD: use the oid already parsed from the status header
-		// instead of forking a second `git rev-parse --short HEAD`.
+		// Detached HEAD: the status header already carries the oid, so there is
+		// nothing to ask a second git process for.
 		if data.Branch == "(detached)" && len(oid) >= 7 {
 			data.Branch = oid[:7]
 		}
-		return nil
-	})
+	}()
 
-	// 2. Diff numstat → Insertions, Deletions.
-	g.Go(func() error {
-		t0 := time.Now()
-		defer func() { tDiff = time.Since(t0).Milliseconds() }()
-		ctx, cancel := context.WithTimeout(ctx, gitTimeout)
-		defer cancel()
+	// Line counts against HEAD.
+	go func() {
+		defer wg.Done()
 		out, err := runGit(ctx, cwd, "diff", "--numstat", "HEAD")
 		if err != nil {
-			// Fallback: cached diff (works on unborn HEAD).
+			// An unborn HEAD is not a revision, so the staged tree is the whole
+			// change. Only retry when the budget is still live: a diff that was
+			// killed by the deadline would only be killed again, at the cost of
+			// another fork.
+			if ctx.Err() != nil {
+				diffErr = err
+				return
+			}
 			out, err = runGit(ctx, cwd, "diff", "--numstat", "--cached")
 			if err != nil {
-				return nil
+				diffErr = err
+				return
 			}
 		}
-		ins, del := parseNumstat(out)
-		data.Insertions = ins
-		data.Deletions = del
-		return nil
-	})
+		data.Insertions, data.Deletions = parseNumstat(out)
+	}()
 
-	if err := g.Wait(); err != nil {
-		return nil, fmt.Errorf("git data: %w", err)
+	wg.Wait()
+
+	// A status failure inside a directory that has a .git entry means a
+	// corrupt index, a permission problem, or no git binary — there is no
+	// branch to show, so the group renders nothing and says why.
+	if statusErr != nil {
+		return nil, fmt.Errorf("git status: %w", statusErr)
 	}
-
-	if statusFailed {
-		return nil, nil
+	if diffErr != nil {
+		return data, fmt.Errorf("git diff: %w", diffErr)
 	}
-
-	if timing != nil {
-		timing["git.status"] = tStatus
-		timing["git.diff"] = tDiff
-	}
-
 	return data, nil
 }
 

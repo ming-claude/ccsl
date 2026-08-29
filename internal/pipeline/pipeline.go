@@ -6,55 +6,54 @@ import (
 	"github.com/ming-claude/ccsl/internal/segment"
 )
 
-// BuildElements converts configured lines of group names into renderable
-// elements by looking up each group in the registry, calling Render(), and
-// mapping the output to RenderedElement.
+// BuildElements turns the configured rows of group names into renderable
+// elements: it looks each group up in the registry, renders it, and pairs the
+// result with the group's icon, priority and theme colour.
 //
-// Parameters:
-//   - lines: group name arrays per line (from preset via Config.Lines)
-//   - registry: segment registry containing group implementations
-//   - ctx: shared render context with data sources and disabled map
-//   - themeColors: color map from theme, keyed by group name
-//   - separator: unused here but kept for API symmetry (render layer uses it)
-//   - styleMode: icon style mode (plain, nerd-font, powerline)
+// A row whose groups all decline to render yields an empty element slice. The
+// renderer drops those rows rather than emitting a blank one, because Claude
+// Code deletes empty lines from our output and every later row would shift up.
 func BuildElements(
 	lines [][]string,
 	registry *segment.Registry,
 	ctx *segment.RenderContext,
-	themeColors map[string]config.SegmentColor,
+	cfg *config.Config,
 	styleMode segment.StyleMode,
 ) [][]render.RenderedElement {
-	var allElements [][]render.RenderedElement
+	allElements := make([][]render.RenderedElement, 0, len(lines))
 
 	for _, line := range lines {
-		var elements []render.RenderedElement
+		elements := make([]render.RenderedElement, 0, len(line))
 
 		for _, groupName := range line {
-			// Skip group-level disabled.
-			if ctx.Disabled != nil && ctx.Disabled[groupName] {
+			if ctx.Disabled[groupName] {
+				continue
+			}
+			g := registry.Get(groupName)
+			if g == nil {
+				continue
+			}
+			out := g.Render(ctx)
+			if out == nil {
 				continue
 			}
 
-			seg := registry.Get(groupName)
-			if seg == nil {
-				continue
+			color := cfg.ColorFor(groupName)
+			fg := color.Fg
+			// A segment that colours itself by meaning outranks the theme:
+			// a review-state badge is only useful if its colour tracks state.
+			if out.Color != "" {
+				fg = out.Color
 			}
-
-			out, err := seg.Render(ctx)
-			if err != nil || out == nil {
-				continue
-			}
-
-			segColor := themeColors[groupName]
 
 			elements = append(elements, render.RenderedElement{
-				Icon:       seg.DefaultIcon(styleMode),
-				Title:      seg.DefaultTitle(),
+				Icon:       g.DefaultIcon(styleMode),
+				Title:      g.DefaultTitle(),
 				Primary:    out.Primary,
 				Detail:     out.Detail,
-				Color:      segColor.Fg,
-				BgColor:    segColor.Bg,
-				Priority:   seg.DefaultPriority(),
+				Color:      fg,
+				BgColor:    color.Bg,
+				Priority:   g.DefaultPriority(),
 				IsVariable: out.IsVariable,
 				MinWidth:   out.MinWidth,
 			})

@@ -12,55 +12,51 @@ import (
 // and progress bar. Data is sourced from stdin rate_limits.
 type SessionUsageSegment struct{}
 
-func (s *SessionUsageSegment) Name() string                   { return "session_usage" }
-func (s *SessionUsageSegment) DefaultTitle() string           { return "5h" }
-func (s *SessionUsageSegment) DefaultIcon(_ StyleMode) string { return "" }
-func (s *SessionUsageSegment) DefaultPriority() int           { return 10 }
+func (s *SessionUsageSegment) Name() string { return "session_usage" }
 
-func (s *SessionUsageSegment) Render(ctx *RenderContext) (*SegmentOutput, error) {
-	return renderUsagePeriod(ctx,
-		func(rl *input.RateLimits) *input.RateLimit { return rl.FiveHour },
-		"\U000F13AB", // nf-md-timer_sand (5h)
-	)
+func (s *SessionUsageSegment) Render(ctx *RenderContext) *SegmentOutput {
+	return renderUsagePeriod(ctx, fiveHourLimit, "\U000F13AB") // nf-md-timer_sand (5h)
 }
 
-// renderUsagePeriod is the shared logic for SessionUsageSegment and
-// WeeklyUsageSegment. It extracts rate limit data from stdin, showing a
-// loading indicator when data is not yet available.
+// fiveHourLimit and sevenDayLimit select one window out of the payload.
+func fiveHourLimit(rl *input.RateLimits) *input.RateLimit { return rl.FiveHour }
+func sevenDayLimit(rl *input.RateLimits) *input.RateLimit { return rl.SevenDay }
+
+// renderUsagePeriod is the shared body of SessionUsageSegment and
+// WeeklyUsageSegment.
 func renderUsagePeriod(
 	ctx *RenderContext,
-	stdinRL func(*input.RateLimits) *input.RateLimit,
+	pick func(*input.RateLimits) *input.RateLimit,
 	timerIcon string,
-) (*SegmentOutput, error) {
-	if ctx.Stdin == nil {
-		return nil, nil
-	}
-
-	if ctx.Stdin.RateLimits == nil {
-		return &SegmentOutput{Primary: "loading..."}, nil
-	}
-
-	rl := stdinRL(ctx.Stdin.RateLimits)
+) *SegmentOutput {
+	rl := rateLimitFor(ctx, pick)
 	if rl == nil {
-		return &SegmentOutput{Primary: "loading..."}, nil
+		return nil
 	}
-
-	stale := isRateLimitOutdated(ctx, rl)
 
 	pct := rl.UsedPercentage
-	var primary string
-	if stale {
-		primary = fmt.Sprintf("%s \U000F02DA %.0f%%", render.ProgressBar(int(pct), 10), pct)
-	} else {
-		primary = fmt.Sprintf("%s %.0f%%", render.ProgressBar(int(pct), 10), pct)
+	primary := render.ProgressBar(int(pct), 10)
+	if isRateLimitOutdated(ctx, rl) {
+		primary += " \U000F02DA" // nf-md-history
 	}
+	primary += fmt.Sprintf(" %.0f%%", pct)
 	if rl.ResetsAt > 0 {
 		if remaining := time.Until(time.Unix(rl.ResetsAt, 0)); remaining > 0 {
 			primary += " " + timerIcon + " " + formatCountdown(remaining)
 		}
 	}
 
-	return &SegmentOutput{Primary: primary}, nil
+	return &SegmentOutput{Primary: primary}
+}
+
+// rateLimitFor returns the selected window, or nil when the payload carries no
+// rate-limit data. The process is single-shot, so absent data will not arrive
+// later in this run and the segment must simply not render.
+func rateLimitFor(ctx *RenderContext, pick func(*input.RateLimits) *input.RateLimit) *input.RateLimit {
+	if ctx.Stdin == nil || ctx.Stdin.RateLimits == nil {
+		return nil
+	}
+	return pick(ctx.Stdin.RateLimits)
 }
 
 // rateLimitStaleThreshold is the maximum age of transcript data before

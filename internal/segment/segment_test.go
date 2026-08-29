@@ -2,21 +2,22 @@ package segment
 
 import "testing"
 
-// stubSegment is a minimal Segment implementation for testing.
-type stubSegment struct {
+// stubGroup is a minimal Group implementation for testing.
+type stubGroup struct {
 	name     string
 	priority int
 }
 
-func (s *stubSegment) Name() string                                    { return s.name }
-func (s *stubSegment) Render(_ *RenderContext) (*SegmentOutput, error) { return nil, nil }
-func (s *stubSegment) DefaultTitle() string                            { return s.name }
-func (s *stubSegment) DefaultIcon(_ StyleMode) string                  { return "" }
-func (s *stubSegment) DefaultPriority() int                            { return s.priority }
+func (s *stubGroup) Name() string                           { return s.name }
+func (s *stubGroup) Render(_ *RenderContext) *SegmentOutput { return nil }
+func (s *stubGroup) DefaultTitle() string                   { return s.name }
+func (s *stubGroup) DefaultIcon(_ StyleMode) string         { return "" }
+func (s *stubGroup) DefaultPriority() int                   { return s.priority }
+func (s *stubGroup) Children() []Child                      { return nil }
 
 func TestRegistryLookup(t *testing.T) {
 	reg := NewRegistry()
-	stub := &stubSegment{name: "model", priority: 1}
+	stub := &stubGroup{name: "model", priority: 1}
 	reg.Register(stub)
 
 	got := reg.Get("model")
@@ -34,8 +35,8 @@ func TestRegistryLookup(t *testing.T) {
 
 func TestRegistryAll(t *testing.T) {
 	reg := NewRegistry()
-	s1 := &stubSegment{name: "alpha", priority: 1}
-	s2 := &stubSegment{name: "beta", priority: 2}
+	s1 := &stubGroup{name: "alpha", priority: 1}
+	s2 := &stubGroup{name: "beta", priority: 2}
 	reg.Register(s1)
 	reg.Register(s2)
 

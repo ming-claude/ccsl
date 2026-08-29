@@ -1,9 +1,11 @@
 package git
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -53,7 +55,7 @@ func TestGetData_GitRepo(t *testing.T) {
 	initGitRepo(t, dir)
 	commitFile(t, dir, "hello.txt", "hello world\n", "initial commit")
 
-	data, err := GetData(dir, nil)
+	data, err := GetData(context.Background(), dir)
 	if err != nil {
 		t.Fatalf("GetData: %v", err)
 	}
@@ -75,7 +77,7 @@ func TestGetData_GitRepo(t *testing.T) {
 func TestGetData_NonGitDir(t *testing.T) {
 	dir := t.TempDir()
 
-	data, err := GetData(dir, nil)
+	data, err := GetData(context.Background(), dir)
 	if err != nil {
 		t.Fatalf("GetData: %v", err)
 	}
@@ -120,7 +122,7 @@ func TestGetData_UnbornHead(t *testing.T) {
 	dir := t.TempDir()
 	initGitRepo(t, dir)
 
-	data, err := GetData(dir, nil)
+	data, err := GetData(context.Background(), dir)
 	if err != nil {
 		t.Fatalf("GetData: %v", err)
 	}
@@ -321,7 +323,7 @@ func TestGetData_DetachedHead(t *testing.T) {
 		t.Fatalf("git checkout --detach: %v\n%s", err, out)
 	}
 
-	data, err := GetData(dir, nil)
+	data, err := GetData(context.Background(), dir)
 	if err != nil {
 		t.Fatalf("GetData: %v", err)
 	}
@@ -353,7 +355,7 @@ func TestGetData_DirtyRepo(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	data, err := GetData(dir, nil)
+	data, err := GetData(context.Background(), dir)
 	if err != nil {
 		t.Fatalf("GetData: %v", err)
 	}
@@ -369,5 +371,68 @@ func TestGetData_DirtyRepo(t *testing.T) {
 	}
 	if data.Modified < 1 {
 		t.Errorf("expected Modified >= 1, got %d", data.Modified)
+	}
+}
+
+func TestIsGitRepo_DepthCeiling(t *testing.T) {
+	repo := t.TempDir()
+	initGitRepo(t, repo)
+
+	shallow := filepath.Join(repo, "a", "b", "c")
+	if err := os.MkdirAll(shallow, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if !isGitRepo(shallow) {
+		t.Error("expected isGitRepo=true a few levels below the repo root")
+	}
+
+	deep := repo
+	for range maxRepoSearchDepth + 5 {
+		deep = filepath.Join(deep, "d")
+	}
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatalf("mkdir deep: %v", err)
+	}
+	if isGitRepo(deep) {
+		t.Errorf("expected the walk to stop after %d levels", maxRepoSearchDepth)
+	}
+}
+
+func TestGetData_CancelledContext(t *testing.T) {
+	dir := t.TempDir()
+	initGitRepo(t, dir)
+	commitFile(t, dir, "a.txt", "a\n", "first")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	data, err := GetData(ctx, dir)
+	if err == nil {
+		t.Fatal("expected an error when the budget is already spent")
+	}
+	if data != nil {
+		t.Errorf("expected nil data, got %+v", data)
+	}
+}
+
+func TestGitBinary_Executable(t *testing.T) {
+	bin := gitBinary()
+	if bin == "git" {
+		t.Skip("no git on PATH")
+	}
+	fi, err := os.Stat(bin)
+	if err != nil {
+		t.Fatalf("resolved git %q: %v", bin, err)
+	}
+	if fi.IsDir() || fi.Mode().Perm()&0o111 == 0 {
+		t.Fatalf("resolved git %q is not executable", bin)
+	}
+
+	out, err := runGit(context.Background(), t.TempDir(), "--version")
+	if err != nil {
+		t.Fatalf("runGit --version: %v", err)
+	}
+	if !strings.HasPrefix(out, "git version") {
+		t.Errorf("--version = %q, want a git version banner", out)
 	}
 }

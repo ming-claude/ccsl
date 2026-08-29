@@ -1,15 +1,25 @@
+// Package render turns segment output into the ANSI status line Claude Code
+// prints under its prompt.
+//
+// Claude Code does not pass our bytes through: it parses them and re-renders
+// the result with its own cell grid. Only SGR colours, bold/dim/italic/
+// underline/strikethrough/inverse and OSC 8 hyperlinks survive; cursor
+// movement, erases, blink and every other escape are dropped. It also trims
+// each line, so leading whitespace is lost and a blank line disappears
+// entirely rather than reserving a row.
 package render
 
 import (
 	"fmt"
 	"strconv"
 	"strings"
-	"unicode/utf8"
-
-	"github.com/mattn/go-runewidth"
 )
 
-const reset = "\x1b[0m"
+const (
+	reset     = "\x1b[0m"
+	linkOpen  = "\x1b]8;;"
+	linkClose = "\x1b]8;;" + st
+)
 
 // namedColors maps color names to their ANSI escape codes.
 var namedColors = map[string]string{
@@ -77,56 +87,40 @@ func Colorize(text, color string) string {
 }
 
 // ColorizeBlock wraps text with foreground and background colors, adding
-// padding spaces on both sides for a block/badge appearance. When bg is
-// empty, falls back to fg-only coloring via Colorize.
+// blockInset padding columns (one space on each side) for a block/badge
+// appearance. When bg is empty or unrenderable, falls back to fg-only
+// coloring via Colorize.
 func ColorizeBlock(text, fg, bg string) string {
 	if text == "" {
 		return text
-	}
-	if bg == "" {
-		return Colorize(text, fg)
 	}
 	bgCode := colorCode(bg, true)
 	if bgCode == "" {
 		return Colorize(text, fg)
 	}
-	fgCode := colorCode(fg, false)
-	// Pad with spaces inside the bg block for badge look.
-	return bgCode + fgCode + " " + text + " " + reset
+	return bgCode + colorCode(fg, false) + " " + text + " " + reset
 }
 
-// DisplayWidth returns the visual display width of s, ignoring ANSI escape
-// sequences. CJK characters count as width 2.
-func DisplayWidth(s string) int {
-	width := 0
-	i := 0
-	for i < len(s) {
-		if s[i] == '\x1b' {
-			// Skip ANSI escape sequence: consume until a letter [a-zA-Z].
-			i++
-			for i < len(s) {
-				b := s[i]
-				i++
-				if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') {
-					break
-				}
-			}
-			continue
-		}
-
-		r, size := utf8.DecodeRuneInString(s[i:])
-		i += size
-		if r == utf8.RuneError {
-			continue
-		}
-		width += runeWidth(r)
+// Hyperlink wraps text in an OSC 8 hyperlink pointing at url. Claude Code
+// re-emits OSC 8, so the link survives into the rendered status line. The
+// sequence occupies zero display columns and Truncate never cuts inside it.
+// Empty text or url returns text unchanged.
+func Hyperlink(text, url string) string {
+	if text == "" || url == "" {
+		return text
 	}
-	return width
+	return linkOpen + sanitizeURI(url) + st + text + linkClose
 }
 
-// runeWidth returns the display width of a single rune.
-func runeWidth(r rune) int {
-	return runewidth.RuneWidth(r)
+// sanitizeURI drops the control bytes that would terminate the OSC 8 sequence
+// carrying the URI, or make Claude Code's hyperlink pattern reject it.
+func sanitizeURI(url string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, url)
 }
 
 // fractionalBlocks maps 1/8th increments to Unicode left-block characters.
@@ -164,76 +158,4 @@ func ProgressBar(percent, width int) string {
 	}
 
 	return strings.Repeat("█", fullBlocks) + fractionalBlocks[remainder] + strings.Repeat(" ", emptyBlocks)
-}
-
-// Truncate truncates s to maxWidth display columns, appending "…" if the
-// string was truncated. Handles CJK characters properly by never splitting a
-// double-width character. Reserves 1 column for the ellipsis when truncation
-// is needed.
-func Truncate(s string, maxWidth int) string {
-	if maxWidth <= 0 {
-		return ""
-	}
-
-	totalWidth := DisplayWidth(s)
-	if totalWidth <= maxWidth {
-		return s
-	}
-
-	// Reserve 1 column for "…".
-	limit := maxWidth - 1
-	var b strings.Builder
-	current := 0
-	i := 0
-	for i < len(s) {
-		if s[i] == '\x1b' {
-			// Preserve ANSI escapes — they have zero display width.
-			start := i
-			i++
-			for i < len(s) {
-				ch := s[i]
-				i++
-				if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') {
-					break
-				}
-			}
-			b.WriteString(s[start:i])
-			continue
-		}
-
-		r, size := utf8.DecodeRuneInString(s[i:])
-		w := runeWidth(r)
-		if current+w > limit {
-			break
-		}
-		b.WriteRune(r)
-		current += w
-		i += size
-	}
-
-	b.WriteString("…")
-	return b.String()
-}
-
-// StripANSI removes all ANSI escape sequences from s.
-func StripANSI(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	i := 0
-	for i < len(s) {
-		if s[i] == '\x1b' {
-			i++
-			for i < len(s) {
-				ch := s[i]
-				i++
-				if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') {
-					break
-				}
-			}
-			continue
-		}
-		b.WriteByte(s[i])
-		i++
-	}
-	return b.String()
 }

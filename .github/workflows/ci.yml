@@ -6,8 +6,14 @@ on:
   pull_request:
 
 jobs:
+  # macOS is the primary target and the only platform that compiles
+  # cmd/memory_darwin.go, so the whole gate runs on both.
   check:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
@@ -15,8 +21,10 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # Steps below invoke the Makefile so the pre-commit gate and CI cannot
+      # drift apart.
       - name: Format check
-        run: test -z "$(gofmt -l .)"
+        run: make fmt-check
 
       - name: Lint
         uses: golangci/golangci-lint-action@v7
@@ -25,15 +33,25 @@ jobs:
           args: --timeout=5m
 
       - name: Vet
-        run: go vet ./...
+        run: make vet
 
       - name: Test
-        run: go test -race ./...
+        run: make test
 
       - name: Integration test
-        run: go test -tags integration -v -race .
+        run: make test-integration
+
+  vulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
 
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
+
       - name: Vulnerability check
         run: govulncheck ./...

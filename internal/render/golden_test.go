@@ -90,6 +90,64 @@ func TestGolden(t *testing.T) {
 			sep:   " ",
 			width: 80,
 		},
+		{
+			// Same background on every element: one block, two-space glue,
+			// and none of the separators the budget used to charge for.
+			name: "block_merged_same_bg",
+			elements: []RenderedElement{
+				{Primary: "Opus 4.6", Color: "#282c34", BgColor: "#c678dd", Priority: 10},
+				{Primary: "78%", Color: "#282c34", BgColor: "#c678dd", Priority: 8},
+				{Primary: "$0.42", Color: "#282c34", BgColor: "#c678dd", Priority: 6},
+			},
+			sep:   " │ ",
+			width: 80,
+		},
+		{
+			// Truncating a block must stay inside the budget and close the
+			// background it opened.
+			name: "block_narrow_truncated",
+			elements: []RenderedElement{
+				{Primary: "Opus 4.6", Color: "#282c34", BgColor: "#c678dd", Priority: 10},
+				{Primary: "~/src/github.com/o/r", Color: "#282c34", BgColor: "#3c404d",
+					Priority: 4, IsVariable: true, MinWidth: 6},
+			},
+			sep:   " ",
+			width: 20,
+		},
+		{
+			// The most important element alone is wider than the budget: it is
+			// truncated, not dropped.
+			name: "oversized_single_element",
+			elements: []RenderedElement{
+				{Primary: "Opus 4.7 (1M | xhigh)", Color: "#282c34", BgColor: "#c678dd", Priority: 10},
+				{Primary: "extra", Priority: 1},
+			},
+			sep:   " ",
+			width: 12,
+		},
+		{
+			// The bar's unfilled track is trailing spaces and must survive
+			// assembly; the hyperlink must survive it too.
+			name: "progress_bar_and_hyperlink",
+			elements: []RenderedElement{
+				{Primary: ProgressBar(20, 10), Color: "#282c34", BgColor: "#283d60", Priority: 10},
+				{Primary: Hyperlink("PR #42", "https://github.com/o/r/pull/42"), Color: "#282c34",
+					BgColor: "#283d60", Priority: 8},
+			},
+			sep:   " ",
+			width: 80,
+		},
+		{
+			// Cutting a hyperlink must close it, or the terminal swallows the
+			// rest of the row into the URL.
+			name: "hyperlink_truncated",
+			elements: []RenderedElement{
+				{Primary: Hyperlink("PR #4242", "https://github.com/o/r/pull/4242"), Color: "#282c34",
+					BgColor: "#283d60", Priority: 10, IsVariable: true, MinWidth: 3},
+			},
+			sep:   " ",
+			width: 8,
+		},
 	}
 
 	for _, tt := range tests {
@@ -165,6 +223,18 @@ func TestGolden_MultiLine(t *testing.T) {
 			},
 			sep:   " ",
 			width: 40,
+		},
+		{
+			// Rows that render nothing are dropped: Claude Code deletes empty
+			// lines, so emitting one would shift every row below it.
+			name: "multiline_blank_row_dropped",
+			lines: [][]RenderedElement{
+				{{Primary: "Opus 4.6", Color: "#282c34", BgColor: "#c678dd", Priority: 10}},
+				{},
+				{{Primary: "$0.42", Color: "#282c34", BgColor: "#4a3818", Priority: 8}},
+			},
+			sep:   " ",
+			width: 0,
 		},
 	}
 

@@ -7,17 +7,12 @@ import "strings"
 // e.g. "Opus 4.7 (1M | xhigh)" or "Opus 4.7 (xhigh)" or "Opus 4.7 (1M)"
 type ModelSegment struct{}
 
-func (s *ModelSegment) Name() string         { return "model" }
-func (s *ModelSegment) DefaultTitle() string { return "" }
-func (s *ModelSegment) DefaultIcon(m StyleMode) string {
-	return resolveIcon("model", m)
-}
-func (s *ModelSegment) DefaultPriority() int { return 10 }
+func (s *ModelSegment) Name() string { return "model" }
 
-func (s *ModelSegment) Render(ctx *RenderContext) (*SegmentOutput, error) {
+func (s *ModelSegment) Render(ctx *RenderContext) *SegmentOutput {
 	stdin := ctx.Stdin
 	if stdin == nil || stdin.Model == nil {
-		return nil, nil
+		return nil
 	}
 	name := stdin.Model.DisplayName
 	if name == "" {
@@ -27,7 +22,7 @@ func (s *ModelSegment) Render(ctx *RenderContext) (*SegmentOutput, error) {
 	if stdin.Effort != nil {
 		effort = stdin.Effort.Level
 	}
-	return &SegmentOutput{Primary: decorateModelName(name, effort)}, nil
+	return &SegmentOutput{Primary: decorateModelName(name, effort)}
 }
 
 // decorateModelName folds the effort level into the model name. If the name

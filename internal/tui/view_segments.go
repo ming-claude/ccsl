@@ -8,27 +8,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/ming-claude/ccsl/internal/config"
+	"github.com/ming-claude/ccsl/internal/segment"
 )
-
-// groupChildren maps each group to its toggleable child segments.
-// Groups with no children (standalone) have an empty slice.
-var groupChildren = map[string][]string{
-	"model":        {"model"},
-	"git":          {"branch", "changes", "insertions", "deletions", "worktree"},
-	"context":      {"bar", "pct", "length"},
-	"tokens":       {"input", "output", "cached", "total"},
-	"cost":         {},
-	"usage_5hour":  {},
-	"usage_weekly": {},
-	"version":      {},
-	"session":      {"id", "name", "clock"},
-	"speed":        {"input", "output", "total"},
-	"diff":         {"added", "removed"},
-	"activity":     {"tool_stats", "todo_progress", "skills"},
-	"live":         {"tool_active", "agent_active"},
-	"cwd":          {},
-	"env":          {"vim_mode", "output_style", "terminal_width", "memory_usage"},
-}
 
 // segmentRow is a flat list item: either a group header or a child.
 type segmentRow struct {
@@ -43,45 +24,76 @@ func (r segmentRow) key() string {
 	return r.group + "." + r.child
 }
 
+// rowState is why a row shows the state it shows. A preset-disabled row is off
+// for a reason the user cannot toggle away here, so it is worth naming.
+type rowState int
+
+const (
+	rowEnabled rowState = iota
+	rowUserDisabled
+	rowPresetDisabled
+)
+
 type segmentsView struct {
 	rows    []segmentRow
 	cursor  int
+	cfg     *config.Config
 	userCfg *config.UserConfig
 	scroll  int // top visible row for scrolling
 }
 
 func newSegmentsView(cfg *config.Config, userCfg *config.UserConfig) *segmentsView {
-	v := &segmentsView{userCfg: userCfg}
-	v.buildRows(cfg)
+	v := &segmentsView{cfg: cfg, userCfg: userCfg}
+	v.buildRows()
 	return v
 }
 
-// buildRows rebuilds the flat row list from the current config's lines.
-func (v *segmentsView) buildRows(cfg *config.Config) {
+// buildRows lists the configured groups and their children in layout order.
+// The children come from the registry, which declares them as data: a second
+// list here would drift the moment a group gains one.
+func (v *segmentsView) buildRows() {
+	registry := segment.DefaultRegistry()
 	v.rows = nil
 	seen := make(map[string]bool)
-	for _, line := range cfg.Lines {
-		for _, group := range line {
-			if seen[group] {
+
+	for _, line := range v.cfg.Lines {
+		for _, name := range line {
+			if seen[name] {
 				continue
 			}
-			seen[group] = true
-			v.rows = append(v.rows, segmentRow{group: group})
-			for _, child := range groupChildren[group] {
-				v.rows = append(v.rows, segmentRow{group: group, child: child})
+			seen[name] = true
+			g := registry.Get(name)
+			if g == nil {
+				// A layout can name a group that no longer exists; it renders
+				// nothing, so there is nothing here to switch either.
+				continue
+			}
+			v.rows = append(v.rows, segmentRow{group: name})
+
+			// A group with one child is already switched by its own row.
+			children := g.Children()
+			if len(children) < 2 {
+				continue
+			}
+			for _, c := range children {
+				v.rows = append(v.rows, segmentRow{group: name, child: c.Key})
 			}
 		}
 	}
 }
 
-// isDisabled checks if a key is in userCfg.DisabledSegments.
-func (v *segmentsView) isDisabled(key string) bool {
-	for _, s := range v.userCfg.DisabledSegments {
-		if s == key {
-			return true
-		}
+// state reports the effective state of a key. cfg.Disabled is the preset's
+// defaults unioned with the user's list, so the preset half is checked first
+// to tell the two apart.
+func (v *segmentsView) state(key string) rowState {
+	switch {
+	case v.cfg.PresetDisabled[key]:
+		return rowPresetDisabled
+	case v.cfg.Disabled[key]:
+		return rowUserDisabled
+	default:
+		return rowEnabled
 	}
-	return false
 }
 
 // toggle adds or removes a key from userCfg.DisabledSegments.
@@ -106,7 +118,7 @@ func (v *segmentsView) HelpKeys() string {
 	return "j/k: navigate | Enter/Space: toggle | Esc: back | q: quit"
 }
 
-func (v *segmentsView) Update(msg tea.Msg, cfg *config.Config) (View, tea.Cmd, ViewAction) {
+func (v *segmentsView) Update(msg tea.Msg) (View, tea.Cmd, ViewAction) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		switch msg.String() {
@@ -119,13 +131,19 @@ func (v *segmentsView) Update(msg tea.Msg, cfg *config.Config) (View, tea.Cmd, V
 				v.cursor--
 			}
 		case "enter", " ":
-			if v.cursor < len(v.rows) {
-				row := v.rows[v.cursor]
-				v.toggle(row.key())
-				// Re-resolve cfg from userCfg.
-				v.syncDisabled(cfg)
-				return v, nil, ViewDirty
+			if v.cursor >= len(v.rows) {
+				return v, nil, ViewNone
 			}
+			key := v.rows[v.cursor].key()
+			if v.state(key) == rowPresetDisabled {
+				// The preset holds this one off. Adding it to the user's list
+				// would move the mark and change nothing that renders.
+				return v, nil, ViewNone
+			}
+			v.toggle(key)
+			// Re-resolve so the preview and the marks below it agree.
+			*v.cfg = *config.Resolve(v.userCfg)
+			return v, nil, ViewDirty
 		case "esc":
 			return v, nil, ViewPop
 		case "q", "Q":
@@ -135,45 +153,25 @@ func (v *segmentsView) Update(msg tea.Msg, cfg *config.Config) (View, tea.Cmd, V
 	return v, nil, ViewNone
 }
 
-// syncDisabled rebuilds cfg.Disabled from the current preset defaults + userCfg.DisabledSegments.
-func (v *segmentsView) syncDisabled(cfg *config.Config) {
-	// Reload preset to get its default disabled list.
-	preset, err := config.LoadPreset(cfg.Preset)
-	if err != nil {
-		return
-	}
-	disabled := make(map[string]bool)
-	for _, s := range preset.Disabled {
-		disabled[s] = true
-	}
-	for _, s := range v.userCfg.DisabledSegments {
-		disabled[s] = true
-	}
-	cfg.Disabled = disabled
-}
-
 func (v *segmentsView) View(ctx ViewContext) string {
 	var b strings.Builder
 
-	// Preview box at the top — build a temporary config for preview.
-	previewCfg := v.buildPreviewConfig()
-	if previewCfg != nil {
-		b.WriteString(previewBox(previewCfg, ctx.Width, 6))
-	}
+	b.WriteString(previewBox(v.cfg, ctx.Width, 6))
 	b.WriteString("\n\n")
 
 	// Styles.
 	groupStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15"))
 	childStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("252"))
 	disabledStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
-	checkOn := lipgloss.NewStyle().Foreground(lipgloss.Color("114")).Render("\u2713")
-	checkOff := lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Render("\u2717")
+	checkOn := lipgloss.NewStyle().Foreground(lipgloss.Color("114")).Render("✓")
+	checkOff := lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Render("✗")
 	cursorStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
 
-	// Calculate visible area for scrolling.
-	// Reserve lines already used: preview (~8 lines) + 2 newlines.
-	// We'll allow the list to use remaining height.
+	// Reserve the preview box (~8 lines), the two newlines, and the legend.
 	listHeight := ctx.Height - 10
+	if v.hasPresetDisabled() {
+		listHeight--
+	}
 	if listHeight < 5 {
 		listHeight = 5
 	}
@@ -193,44 +191,52 @@ func (v *segmentsView) View(ctx ViewContext) string {
 
 	for i := v.scroll; i < end; i++ {
 		row := v.rows[i]
-		key := row.key()
-		disabled := v.isDisabled(key)
+		state := v.state(row.key())
 
 		cursor := "  "
 		if i == v.cursor {
-			cursor = cursorStyle.Render("\u25b6 ")
+			cursor = cursorStyle.Render("▶ ")
 		}
 
 		check := checkOn
-		if disabled {
+		note := ""
+		if state != rowEnabled {
 			check = checkOff
+		}
+		if state == rowPresetDisabled {
+			note = disabledStyle.Render("  (preset)")
 		}
 
 		if row.child == "" {
-			// Group row.
 			label := groupStyle.Render(row.group)
-			if disabled {
+			if state != rowEnabled {
 				label = disabledStyle.Render(row.group)
 			}
-			fmt.Fprintf(&b, "  %s%s %s\n", cursor, check, label)
-		} else {
-			// Child row (indented).
-			label := childStyle.Render(row.child)
-			if disabled {
-				label = disabledStyle.Render(row.child)
-			}
-			fmt.Fprintf(&b, "  %s  %s %s\n", cursor, check, label)
+			fmt.Fprintf(&b, "  %s%s %s%s\n", cursor, check, label, note)
+			continue
 		}
+
+		// Child row (indented).
+		label := childStyle.Render(row.child)
+		if state != rowEnabled {
+			label = disabledStyle.Render(row.child)
+		}
+		fmt.Fprintf(&b, "  %s  %s %s%s\n", cursor, check, label, note)
+	}
+
+	if v.hasPresetDisabled() {
+		legend := fmt.Sprintf("  (preset) — switched off by the %q preset; pick another preset to get it back", v.cfg.Preset)
+		b.WriteString(disabledStyle.Render(legend) + "\n")
 	}
 
 	return b.String()
 }
 
-// buildPreviewConfig creates a Config for the preview using current userCfg state.
-func (v *segmentsView) buildPreviewConfig() *config.Config {
-	cfg, err := config.Resolve(v.userCfg)
-	if err != nil {
-		return nil
+func (v *segmentsView) hasPresetDisabled() bool {
+	for _, row := range v.rows {
+		if v.cfg.PresetDisabled[row.key()] {
+			return true
+		}
 	}
-	return cfg
+	return false
 }

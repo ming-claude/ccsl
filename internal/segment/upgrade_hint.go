@@ -6,37 +6,30 @@ import (
 	"github.com/ming-claude/ccsl/internal/render"
 )
 
-// VersionGroup displays the CLI version with an update indicator.
-type VersionGroup struct{}
+// UpgradeHintSegment shows that a newer Claude Code is published, comparing the
+// running version against the dist-tag for the channel the user tracks.
+type UpgradeHintSegment struct{}
 
-func (g *VersionGroup) Name() string         { return "version" }
-func (g *VersionGroup) DefaultTitle() string { return "" }
-func (g *VersionGroup) DefaultIcon(m StyleMode) string {
-	return resolveIcon("version", m)
-}
-func (g *VersionGroup) DefaultPriority() int { return 5 }
+func (s *UpgradeHintSegment) Name() string { return "upgrade" }
 
-func (g *VersionGroup) Render(ctx *RenderContext) (*SegmentOutput, error) {
+func (s *UpgradeHintSegment) Render(ctx *RenderContext) *SegmentOutput {
 	vi := ctx.NpmVersion
 	if vi == nil || !vi.HasUpdate {
-		return nil, nil
+		return nil
 	}
-	stdin := ctx.Stdin
 	channel := vi.Channel
 	if channel == "" {
 		channel = "latest"
 	}
 	core := vi.Latest
-	if stdin != nil && stdin.Version != "" {
-		target := stripCommonVersionPrefix(stdin.Version, vi.Latest)
-		core = stdin.Version + " \u2b06 " + target
+	if ctx.Stdin != nil && ctx.Stdin.Version != "" {
+		core = ctx.Stdin.Version + " \u2b06 " + stripCommonVersionPrefix(ctx.Stdin.Version, vi.Latest)
 	}
-	primary := core + " (" + channel + ")"
 	return &SegmentOutput{
-		Primary:    primary,
+		Primary:    core + " (" + channel + ")",
 		IsVariable: true,
 		MinWidth:   render.DisplayWidth(core),
-	}, nil
+	}
 }
 
 // stripCommonVersionPrefix returns latest with leading dot-separated segments

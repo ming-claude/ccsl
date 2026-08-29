@@ -9,7 +9,6 @@ require (
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/goccy/go-json v0.10.6
 	github.com/mattn/go-runewidth v0.0.23
-	golang.org/x/sync v0.20.0
 	golang.org/x/sys v0.43.0
 )
 
