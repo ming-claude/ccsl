@@ -234,11 +234,13 @@ func TestRunStatusline_NarrowTerminal(t *testing.T) {
 }
 
 // Claude Code nulls current_usage and used_percentage until the first API
-// response of a session, and again after /compact. Reading those as zero would
-// put a confident "0%" on the status line at exactly the moment the context is
-// unknown.
-func TestRunStatusline_NoContextUsageRendersNoPercentage(t *testing.T) {
-	const payload = `{
+// response of a session, and again after /compact. The two mean opposite
+// things: before the first call the window really is empty, while after
+// /compact it is emphatically not, and the transcript is the only source left.
+// Reading either as "no data" hid the context cell entirely; reading both as
+// zero put a confident wrong number on the line.
+func TestRunStatusline_NullContextUsage(t *testing.T) {
+	const withoutTranscript = `{
   "cwd": "/home/dev/projects/ccsl",
   "model": {"id": "claude-opus-4-6", "display_name": "Opus 4.6"},
   "context_window": {
@@ -251,16 +253,32 @@ func TestRunStatusline_NoContextUsageRendersNoPercentage(t *testing.T) {
   }
 }`
 
-	run := driveStatusline(t, statuslineOpts{payload: payload})
-	assertStatuslineWellFormed(t, run)
+	t.Run("fresh session reads as empty", func(t *testing.T) {
+		run := driveStatusline(t, statuslineOpts{payload: withoutTranscript})
+		assertStatuslineWellFormed(t, run)
 
-	text := statuslineVisible(run)
-	if strings.Contains(text, "0%") {
-		t.Errorf("rendered a percentage from null context usage:\n%s", text)
-	}
-	if strings.Contains(text, "0/200k") {
-		t.Errorf("rendered a context length from null context usage:\n%s", text)
-	}
+		text := statuslineVisible(run)
+		if !strings.Contains(text, "0%") {
+			t.Errorf("context cell vanished on a session that has not called the API:\n%s", text)
+		}
+	})
+
+	// The session totals are lifetime counters. They grow forever and say
+	// nothing about how full the window is, so they must never stand in for it.
+	t.Run("session totals are not occupancy", func(t *testing.T) {
+		payload := strings.Replace(withoutTranscript,
+			`"total_input_tokens": 0`, `"total_input_tokens": 900000`, 1)
+		run := driveStatusline(t, statuslineOpts{payload: payload})
+		assertStatuslineWellFormed(t, run)
+
+		text := statuslineVisible(run)
+		if strings.Contains(text, "900k") || strings.Contains(text, "450%") {
+			t.Errorf("cumulative session tokens leaked into the context cell:\n%s", text)
+		}
+		if !strings.Contains(text, "0/200k") {
+			t.Errorf("expected an empty window, got:\n%s", text)
+		}
+	})
 }
 
 // Anything that is not a usable payload must leave stdout untouched. A partial

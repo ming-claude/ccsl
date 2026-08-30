@@ -1,20 +1,16 @@
 package segment
 
-import (
-	"fmt"
-)
+import "strconv"
 
-// ContextPctSegment displays the context window used_percentage as-is.
+// ContextPctSegment displays how much of the context window is in use.
 type ContextPctSegment struct{}
 
 func (s *ContextPctSegment) Name() string { return "context_pct" }
 
 func (s *ContextPctSegment) Render(ctx *RenderContext) *SegmentOutput {
-	stdin := ctx.Stdin
-	if stdin == nil || stdin.ContextWindow == nil || stdin.ContextWindow.UsedPercentage == nil {
+	pct, ok := contextPercent(ctx)
+	if !ok {
 		return nil
 	}
-	return &SegmentOutput{
-		Primary: fmt.Sprintf("%d%%", *stdin.ContextWindow.UsedPercentage),
-	}
+	return &SegmentOutput{Primary: strconv.Itoa(pct) + "%"}
 }

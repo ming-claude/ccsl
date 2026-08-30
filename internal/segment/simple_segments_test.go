@@ -6,6 +6,7 @@ import (
 
 	"github.com/ming-claude/ccsl/internal/input"
 	"github.com/ming-claude/ccsl/internal/render"
+	"github.com/ming-claude/ccsl/internal/transcript"
 )
 
 func TestModelSegment(t *testing.T) {
@@ -182,15 +183,47 @@ func TestContextBarSegment(t *testing.T) {
 }
 
 // used_percentage is null until the first API response and again after
-// /compact. A bar drawn at 0% would claim an empty context.
+// /compact. Before the first call the window is genuinely empty, so a 0% bar
+// is the truth; after /compact it is not, and the transcript has to supply the
+// figure instead.
 func TestContextBarSegment_NullPercentage(t *testing.T) {
 	seg := &ContextBarSegment{}
-	ctx := &RenderContext{
-		Stdin: &input.StdinData{ContextWindow: &input.ContextWindow{ContextWindowSize: 200000}},
-	}
-	if out := seg.Render(ctx); out != nil {
-		t.Errorf("expected nil output for null used_percentage, got %+v", out)
-	}
+
+	t.Run("no api call yet draws an empty bar", func(t *testing.T) {
+		ctx := &RenderContext{
+			Stdin: &input.StdinData{ContextWindow: &input.ContextWindow{ContextWindowSize: 200000}},
+		}
+		out := seg.Render(ctx)
+		if out == nil {
+			t.Fatal("expected a bar: an untouched window is 0% full, not unknown")
+		}
+		if w := render.DisplayWidth(out.Primary); w != 10 {
+			t.Errorf("bar is %d columns, want 10: %q", w, out.Primary)
+		}
+	})
+
+	t.Run("after compact the transcript supplies the figure", func(t *testing.T) {
+		ctx := &RenderContext{
+			Stdin: &input.StdinData{ContextWindow: &input.ContextWindow{ContextWindowSize: 200000}},
+			Transcript: &transcript.TranscriptData{
+				LastTurn: transcript.TurnUsage{InputTokens: 100000},
+			},
+		}
+		out := seg.Render(ctx)
+		if out == nil {
+			t.Fatal("expected a bar built from the transcript")
+		}
+		if !strings.Contains(out.Primary, "\u2588") {
+			t.Errorf("bar shows nothing filled at 50%%: %q", out.Primary)
+		}
+	})
+
+	t.Run("no window size is unknowable", func(t *testing.T) {
+		ctx := &RenderContext{Stdin: &input.StdinData{ContextWindow: &input.ContextWindow{}}}
+		if out := seg.Render(ctx); out != nil {
+			t.Errorf("expected nil without a window size, got %+v", out)
+		}
+	})
 }
 
 func TestNilGracefulDegradation(t *testing.T) {
@@ -427,15 +460,16 @@ func TestContextLengthSegment(t *testing.T) {
 			want: "40.6k/200k",
 		},
 		{
-			// Right after /compact. The session totals are lifetime counters
-			// and describe nothing about how full the window is.
-			name: "null current usage renders nothing",
+			// Before the first API call the window really is empty. The
+			// session totals are lifetime counters and must not be mistaken
+			// for occupancy, which is why they are set high here.
+			name: "no api call yet reads as empty",
 			cw: &input.ContextWindow{
 				ContextWindowSize: 200000,
 				TotalInputTokens:  900000,
 				TotalOutputTokens: 50000,
 			},
-			wantNil: true,
+			want: "0/200k",
 		},
 		{
 			name:    "no window size",

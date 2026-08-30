@@ -1,8 +1,6 @@
 package segment
 
-import (
-	"github.com/ming-claude/ccsl/internal/render"
-)
+import "github.com/ming-claude/ccsl/internal/render"
 
 // ContextBarSegment displays a progress bar for context window usage.
 type ContextBarSegment struct{}
@@ -10,9 +8,9 @@ type ContextBarSegment struct{}
 func (s *ContextBarSegment) Name() string { return "context_bar" }
 
 func (s *ContextBarSegment) Render(ctx *RenderContext) *SegmentOutput {
-	stdin := ctx.Stdin
-	if stdin == nil || stdin.ContextWindow == nil || stdin.ContextWindow.UsedPercentage == nil {
+	pct, ok := contextPercent(ctx)
+	if !ok {
 		return nil
 	}
-	return &SegmentOutput{Primary: render.ProgressBar(*stdin.ContextWindow.UsedPercentage, 10)}
+	return &SegmentOutput{Primary: render.ProgressBar(pct, 10)}
 }
