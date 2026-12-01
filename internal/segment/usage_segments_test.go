@@ -201,3 +201,59 @@ func TestSessionUsage_NilStdin(t *testing.T) {
 		t.Fatalf("expected nil output, got %+v", out)
 	}
 }
+
+// Ultra plans carry no 5-hour window: rate_limits arrives with seven_day only.
+// The 5h segment must disappear instead of sticking on "loading...", while the
+// weekly segment keeps rendering.
+func TestUsage_UltraNoFiveHourWindow(t *testing.T) {
+	ctx := &RenderContext{
+		Stdin: &input.StdinData{
+			RateLimits: &input.RateLimits{
+				SevenDay: &input.RateLimit{
+					UsedPercentage: 12.5,
+					ResetsAt:       time.Now().Add(48 * time.Hour).Unix(),
+				},
+			},
+		},
+	}
+
+	out, err := (&SessionUsageSegment{}).Render(ctx)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out != nil {
+		t.Errorf("5h segment = %q, want hidden (nil)", out.Primary)
+	}
+	if out, _ := (&UsageGroup{}).Render(ctx); out != nil {
+		t.Errorf("usage_5hour group = %q, want hidden (nil)", out.Primary)
+	}
+
+	weekly, err := (&WeeklyUsageSegment{}).Render(ctx)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if weekly == nil || !strings.Contains(weekly.Primary, "12%") {
+		t.Errorf("weekly segment = %+v, want a rendered 12%% bar", weekly)
+	}
+}
+
+// API-key / Bedrock / Vertex sessions never receive rate_limits. Once the
+// transcript shows a response, "loading..." would be permanent — hide instead.
+func TestUsage_NoRateLimitsAfterResponse_Hidden(t *testing.T) {
+	ctx := &RenderContext{
+		Stdin:      &input.StdinData{},
+		Transcript: &transcript.TranscriptData{LastResponseTime: time.Now().Add(-time.Minute)},
+	}
+	for name, seg := range map[string]Segment{
+		"session": &SessionUsageSegment{},
+		"weekly":  &WeeklyUsageSegment{},
+	} {
+		out, err := seg.Render(ctx)
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", name, err)
+		}
+		if out != nil {
+			t.Errorf("%s = %q, want hidden (nil)", name, out.Primary)
+		}
+	}
+}

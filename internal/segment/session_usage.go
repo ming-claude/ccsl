@@ -25,8 +25,18 @@ func (s *SessionUsageSegment) Render(ctx *RenderContext) (*SegmentOutput, error)
 }
 
 // renderUsagePeriod is the shared logic for SessionUsageSegment and
-// WeeklyUsageSegment. It extracts rate limit data from stdin, showing a
-// loading indicator when data is not yet available.
+// WeeklyUsageSegment. It extracts rate limit data from stdin.
+//
+// Claude Code builds rate_limits from the unified rate-limit response headers
+// and omits what it has not seen:
+//   - rate_limits itself is absent until the first response carrying those
+//     headers, and always absent for API-key / Bedrock / Vertex sessions;
+//   - each window (five_hour, seven_day) is absent when the account has no such
+//     window — e.g. Ultra plans carry no 5-hour limit, only seven_day.
+//
+// So a missing window inside a present rate_limits hides the segment, and a
+// missing rate_limits shows "loading..." only until the transcript proves a
+// response has already arrived.
 func renderUsagePeriod(
 	ctx *RenderContext,
 	stdinRL func(*input.RateLimits) *input.RateLimit,
@@ -37,12 +47,15 @@ func renderUsagePeriod(
 	}
 
 	if ctx.Stdin.RateLimits == nil {
+		if hasResponse(ctx) {
+			return nil, nil // responses arrived without headers: no plan limits apply
+		}
 		return &SegmentOutput{Primary: "loading..."}, nil
 	}
 
 	rl := stdinRL(ctx.Stdin.RateLimits)
 	if rl == nil {
-		return &SegmentOutput{Primary: "loading..."}, nil
+		return nil, nil // the account has no such window (e.g. Ultra: no 5h limit)
 	}
 
 	stale := isRateLimitOutdated(ctx, rl)
@@ -63,6 +76,12 @@ func renderUsagePeriod(
 	return &SegmentOutput{Primary: primary}, nil
 }
 
+// hasResponse reports whether the transcript records at least one API
+// response, i.e. Claude Code has had a chance to observe rate-limit headers.
+func hasResponse(ctx *RenderContext) bool {
+	return ctx.Transcript != nil && !ctx.Transcript.LastResponseTime.IsZero()
+}
+
 // rateLimitStaleThreshold is the maximum age of transcript data before
 // rate-limit percentages are considered outdated.
 const rateLimitStaleThreshold = 10 * time.Minute
@@ -79,7 +98,7 @@ func isRateLimitOutdated(ctx *RenderContext, rl *input.RateLimit) bool {
 	}
 
 	// No transcript or no events — can't determine freshness, trust stdin.
-	if ctx.Transcript == nil || ctx.Transcript.LastResponseTime.IsZero() {
+	if !hasResponse(ctx) {
 		return false
 	}
 
