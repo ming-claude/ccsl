@@ -1,6 +1,7 @@
 package segment
 
-// ContextLengthSegment displays context usage as "Xk/Yk" (current/total tokens in thousands).
+// ContextLengthSegment displays context usage as "Xk/Yk" (current tokens over
+// the effective window, see contextWindow).
 type ContextLengthSegment struct{}
 
 func (s *ContextLengthSegment) Name() string         { return "context_length" }
@@ -22,7 +23,7 @@ func (s *ContextLengthSegment) Render(ctx *RenderContext) (*SegmentOutput, error
 	} else {
 		current = cw.TotalInputTokens + cw.TotalOutputTokens
 	}
-	total := cw.ContextWindowSize
+	total, _ := contextWindow(cw, ctx.AutoCompact)
 	return &SegmentOutput{
 		Primary: formatTokens(current) + "/" + formatTokens(total),
 	}, nil

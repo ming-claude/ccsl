@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/ming-claude/ccsl/internal/autocompact"
 	"github.com/ming-claude/ccsl/internal/claudedir"
 	"github.com/ming-claude/ccsl/internal/config"
 	"github.com/ming-claude/ccsl/internal/debug"
@@ -58,10 +59,11 @@ func RunStatusline() error {
 		gitData     *gitpkg.GitData
 		transcData  *transcript.TranscriptData
 		versionInfo *npm.VersionInfo
+		compactWin  *autocompact.Window
 		memoryPct   string
 
-		tGit, tTranscript, tNpm, tMemory int64
-		gitTimingLocal                   map[string]int64
+		tGit, tTranscript, tNpm, tCompact, tMemory int64
+		gitTimingLocal                             map[string]int64
 	)
 
 	g := new(errgroup.Group)
@@ -106,6 +108,23 @@ func RunStatusline() error {
 		return nil
 	})
 
+	g.Go(func() error {
+		t0 := time.Now()
+		defer func() { tCompact = time.Since(t0).Milliseconds() }()
+		var model, projectDir string
+		if stdin.Model != nil {
+			model = stdin.Model.ID
+		}
+		if stdin.Workspace != nil {
+			projectDir = stdin.Workspace.ProjectDir
+		}
+		if projectDir == "" {
+			projectDir = stdin.CWD
+		}
+		compactWin = autocompact.Resolve(model, autocompact.SettingsPaths(projectDir))
+		return nil
+	})
+
 	if !cfg.Disabled["env"] && !cfg.Disabled["env.memory_usage"] {
 		g.Go(func() error {
 			t0 := time.Now()
@@ -123,6 +142,7 @@ func RunStatusline() error {
 		fetchDetail["git"] = tGit
 		fetchDetail["transcript"] = tTranscript
 		fetchDetail["npm_version"] = tNpm
+		fetchDetail["auto_compact"] = tCompact
 		fetchDetail["memory"] = tMemory
 		for k, v := range gitTimingLocal {
 			fetchDetail[k] = v
@@ -150,13 +170,14 @@ func RunStatusline() error {
 	}
 
 	ctx := &segment.RenderContext{
-		Stdin:      stdin,
-		Transcript: transcData,
-		Git:        gitData,
-		NpmVersion: versionInfo,
-		MemoryPct:  memoryPct,
-		Style:      styleMode,
-		Disabled:   cfg.Disabled,
+		Stdin:       stdin,
+		Transcript:  transcData,
+		Git:         gitData,
+		NpmVersion:  versionInfo,
+		AutoCompact: compactWin,
+		MemoryPct:   memoryPct,
+		Style:       styleMode,
+		Disabled:    cfg.Disabled,
 	}
 
 	// 6. Build elements using shared pipeline.
@@ -203,6 +224,7 @@ func RunStatusline() error {
 			Git:           gitData,
 			Transcript:    transcSummary,
 			NpmVersion:    versionInfo,
+			AutoCompact:   compactWin,
 			MemoryPct:     memoryPct,
 			SmartAlign:    alignDiagram,
 			OutputLines:   outputLines,

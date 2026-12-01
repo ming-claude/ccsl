@@ -1,6 +1,7 @@
 package segment
 
 import (
+	"github.com/ming-claude/ccsl/internal/autocompact"
 	gitpkg "github.com/ming-claude/ccsl/internal/git"
 	"github.com/ming-claude/ccsl/internal/input"
 	"github.com/ming-claude/ccsl/internal/npm"
@@ -30,6 +31,10 @@ type RenderContext struct {
 	Transcript *transcript.TranscriptData
 	Git        *gitpkg.GitData
 	NpmVersion *npm.VersionInfo
+
+	// AutoCompact is the configured auto-compact window, nil when none is
+	// set (the payload's model window then stands).
+	AutoCompact *autocompact.Window
 
 	MemoryPct string // from vm_stat
 

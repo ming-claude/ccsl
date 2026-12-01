@@ -78,6 +78,8 @@ Config is saved to `~/.claude/ccsl/config.json`.
 
 ccsl follows Claude Code's `CLAUDE_CONFIG_DIR`: when it is set, `settings.json`, the `ccsl/` directory (config, cache, debug log) and `statusline-snapshot.json` all live under that directory instead of `~/.claude`. Set it in the environment Claude Code starts from — the statusline inherits it — and in the shell where you run the `ccsl` config editor.
 
+The context segments measure usage against the auto-compact window when one caps the model's: `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, or `autoCompactWindow` / `modelSettings.<model>.autoCompactWindow` in the user, project or local `settings.json` (same precedence as Claude Code). With `autoCompactWindow: 500000` on a 1M model the segment reads `23% 116k/500k` rather than `12% 116k/1M`. Claude Code compacts about 33k tokens before the window (20k output reserve + 13k buffer). Unset or `"auto"` keeps the model window, since the tuned default is served to Claude Code and not visible to the statusline.
+
 ## Themes
 
 | Theme | Style | Description |

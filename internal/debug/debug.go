@@ -9,6 +9,7 @@ import (
 
 	gojson "github.com/goccy/go-json"
 
+	"github.com/ming-claude/ccsl/internal/autocompact"
 	"github.com/ming-claude/ccsl/internal/claudedir"
 	gitpkg "github.com/ming-claude/ccsl/internal/git"
 	"github.com/ming-claude/ccsl/internal/npm"
@@ -68,10 +69,11 @@ type Entry struct {
 	Stdin         gojson.RawMessage `json:"stdin"`
 
 	// Fetched data — structured snapshots of each data source.
-	Git        *gitpkg.GitData    `json:"git,omitempty"`
-	Transcript *TranscriptSummary `json:"transcript,omitempty"`
-	NpmVersion *npm.VersionInfo   `json:"npm_version,omitempty"`
-	MemoryPct  string             `json:"memory_pct,omitempty"`
+	Git         *gitpkg.GitData     `json:"git,omitempty"`
+	Transcript  *TranscriptSummary  `json:"transcript,omitempty"`
+	NpmVersion  *npm.VersionInfo    `json:"npm_version,omitempty"`
+	AutoCompact *autocompact.Window `json:"auto_compact,omitempty"`
+	MemoryPct   string              `json:"memory_pct,omitempty"`
 
 	SmartAlign  *render.AlignDiagram `json:"smart_align,omitempty"`
 	OutputLines []string             `json:"output_lines"`

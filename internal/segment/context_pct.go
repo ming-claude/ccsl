@@ -4,7 +4,7 @@ import (
 	"fmt"
 )
 
-// ContextPctSegment displays the context window used_percentage as-is.
+// ContextPctSegment displays the share of the effective window in use.
 type ContextPctSegment struct{}
 
 func (s *ContextPctSegment) Name() string         { return "context_pct" }
@@ -19,7 +19,6 @@ func (s *ContextPctSegment) Render(ctx *RenderContext) (*SegmentOutput, error) {
 	if stdin == nil || stdin.ContextWindow == nil {
 		return nil, nil
 	}
-	return &SegmentOutput{
-		Primary: fmt.Sprintf("%d%%", stdin.ContextWindow.UsedPercentage),
-	}, nil
+	_, pct := contextWindow(stdin.ContextWindow, ctx.AutoCompact)
+	return &SegmentOutput{Primary: fmt.Sprintf("%d%%", pct)}, nil
 }

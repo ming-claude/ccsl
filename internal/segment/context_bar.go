@@ -19,6 +19,7 @@ func (s *ContextBarSegment) Render(ctx *RenderContext) (*SegmentOutput, error) {
 	if stdin == nil || stdin.ContextWindow == nil {
 		return nil, nil
 	}
-	bar := render.ProgressBar(stdin.ContextWindow.UsedPercentage, 10)
+	_, pct := contextWindow(stdin.ContextWindow, ctx.AutoCompact)
+	bar := render.ProgressBar(pct, 10)
 	return &SegmentOutput{Primary: bar}, nil
 }
