@@ -28,15 +28,17 @@ func (s *SessionUsageSegment) Render(ctx *RenderContext) (*SegmentOutput, error)
 // WeeklyUsageSegment. It extracts rate limit data from stdin.
 //
 // Claude Code builds rate_limits from the unified rate-limit response headers
-// and omits what it has not seen:
+// and omits what it cannot vouch for:
 //   - rate_limits itself is absent until the first response carrying those
-//     headers, and always absent for API-key / Bedrock / Vertex sessions;
+//     headers, always absent for API-key / Bedrock / Vertex sessions, and
+//     absent once every window has expired;
 //   - each window (five_hour, seven_day) is absent when the account has no such
-//     window — e.g. Ultra plans carry no 5-hour limit, only seven_day.
+//     window — Ultra plans carry no 5-hour limit, only seven_day — and also
+//     once its resets_at has passed, until the next response opens a new one.
 //
-// So a missing window inside a present rate_limits hides the segment, and a
-// missing rate_limits shows "loading..." only until the transcript proves a
-// response has already arrived.
+// Either way there is no figure worth showing, so a missing window inside a
+// present rate_limits hides the segment, and a missing rate_limits shows
+// "loading..." only until the transcript proves a response has arrived.
 func renderUsagePeriod(
 	ctx *RenderContext,
 	stdinRL func(*input.RateLimits) *input.RateLimit,
@@ -55,7 +57,7 @@ func renderUsagePeriod(
 
 	rl := stdinRL(ctx.Stdin.RateLimits)
 	if rl == nil {
-		return nil, nil // the account has no such window (e.g. Ultra: no 5h limit)
+		return nil, nil // no such window (Ultra: no 5h limit) or it just reset
 	}
 
 	stale := isRateLimitOutdated(ctx, rl)
