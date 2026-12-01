@@ -30,7 +30,7 @@ func mockRenderContext() *segment.RenderContext {
 			},
 			ContextWindow: &input.ContextWindow{
 				TotalInputTokens:  52000,
-				TotalOutputTokens: 8000,
+				TotalOutputTokens: 4000, // latest request only, mirrors CurrentUsage
 				ContextWindowSize: 1000000,
 				UsedPercentage:    42,
 				CurrentUsage: &input.CurrentUsage{
