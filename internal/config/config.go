@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	gojson "github.com/goccy/go-json"
+
+	"github.com/ming-claude/ccsl/internal/claudedir"
 	"github.com/ming-claude/ccsl/presets"
 	"github.com/ming-claude/ccsl/themes"
 )
@@ -81,13 +83,10 @@ func LoadPreset(name string) (*PresetConfig, error) {
 	return &pc, nil
 }
 
-// configDir returns the path to the CCSL config directory (~/.claude/ccsl).
+// configDir returns the path to the CCSL config directory
+// ($CLAUDE_CONFIG_DIR/ccsl, default ~/.claude/ccsl).
 func configDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("get home dir: %w", err)
-	}
-	return filepath.Join(home, ".claude", configDirName), nil
+	return claudedir.Path(configDirName)
 }
 
 // configPath returns the full path to the user config file.
@@ -99,7 +98,7 @@ func configPath() (string, error) {
 	return filepath.Join(dir, configFileName), nil
 }
 
-// loadUserConfig loads the user configuration from ~/.claude/ccsl/config.json.
+// loadUserConfig loads the user configuration from <claude dir>/ccsl/config.json.
 // Returns nil, nil if the file does not exist.
 func loadUserConfig() (*UserConfig, error) {
 	path, err := configPath()
@@ -237,7 +236,7 @@ func Resolve(uc *UserConfig) (*Config, error) {
 	}, nil
 }
 
-// Save writes the UserConfig to ~/.claude/ccsl/config.json.
+// Save writes the UserConfig to <claude dir>/ccsl/config.json.
 // Uses atomic write (temp file + fsync + rename) for safety.
 func Save(uc *UserConfig) error {
 	dir, err := configDir()

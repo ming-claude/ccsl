@@ -76,6 +76,8 @@ The config editor lets you:
 
 Config is saved to `~/.claude/ccsl/config.json`.
 
+ccsl follows Claude Code's `CLAUDE_CONFIG_DIR`: when it is set, `settings.json`, the `ccsl/` directory (config, cache, debug log) and `statusline-snapshot.json` all live under that directory instead of `~/.claude`. Set it in the environment Claude Code starts from — the statusline inherits it — and in the shell where you run the `ccsl` config editor.
+
 ## Themes
 
 | Theme | Style | Description |

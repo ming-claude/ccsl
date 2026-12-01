@@ -19,6 +19,7 @@
 - `internal/transcript/` — JSONL parser with event normalization
 - `internal/style/` — Nerd Font icon mapping + ANSI color styles
 - `internal/config/` — config file loading and preset management
+- `internal/claudedir/` — Claude Code config dir (`$CLAUDE_CONFIG_DIR`, default `~/.claude`); every path under it goes through here
 - `internal/tui/` — bubbletea TUI components for config editor
 - `internal/api/` — Anthropic API client for usage/billing data
 - `internal/git/` — git status helpers (branch, diff stats)

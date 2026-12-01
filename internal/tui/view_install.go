@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	gojson "github.com/goccy/go-json"
 
+	"github.com/ming-claude/ccsl/internal/claudedir"
 	"github.com/ming-claude/ccsl/internal/config"
 )
 
@@ -25,13 +26,12 @@ type installView struct {
 }
 
 // isInstalled checks whether ccsl is configured as the statusLine command
-// in Claude's ~/.claude/settings.json.
+// in Claude Code's settings.json ($CLAUDE_CONFIG_DIR, default ~/.claude).
 func isInstalled() bool {
-	home, err := os.UserHomeDir()
+	target, err := claudedir.SettingsPath()
 	if err != nil {
 		return false
 	}
-	target := filepath.Join(home, ".claude", "settings.json")
 	data, err := os.ReadFile(target)
 	if err != nil {
 		return false
@@ -55,8 +55,7 @@ func newInstallView() *installView {
 		binPath = p
 	}
 
-	home, _ := os.UserHomeDir()
-	target := filepath.Join(home, ".claude", "settings.json")
+	target, _ := claudedir.SettingsPath() // "" when unresolvable; doInstall refuses
 
 	return &installView{
 		binaryPath: binPath,
@@ -97,6 +96,10 @@ func (v *installView) Update(msg tea.Msg, _ *config.Config) (View, tea.Cmd, View
 }
 
 func (v *installView) doInstall() error {
+	if v.targetFile == "" {
+		return errors.New("cannot resolve Claude Code config directory")
+	}
+
 	// Read existing settings.json.
 	var settings map[string]any
 	data, err := os.ReadFile(v.targetFile)

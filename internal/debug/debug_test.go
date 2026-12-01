@@ -69,15 +69,26 @@ func TestLog_WritesEntry(t *testing.T) {
 
 func TestPaths_UnderHomeDir(t *testing.T) {
 	resetState(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
 	initPaths()
 
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("cannot determine home directory")
-	}
-
 	expectedDir := filepath.Join(home, ".claude", "ccsl")
+	if filepath.Dir(logPath) != expectedDir {
+		t.Errorf("logPath should be under %s, got %s", expectedDir, logPath)
+	}
+}
+
+func TestPaths_HonorsClaudeConfigDir(t *testing.T) {
+	resetState(t)
+	custom := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", custom)
+
+	initPaths()
+
+	expectedDir := filepath.Join(custom, "ccsl")
 	if filepath.Dir(logPath) != expectedDir {
 		t.Errorf("logPath should be under %s, got %s", expectedDir, logPath)
 	}

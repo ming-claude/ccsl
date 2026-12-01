@@ -2,13 +2,13 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/ming-claude/ccsl/internal/claudedir"
 	"github.com/ming-claude/ccsl/internal/config"
 	"github.com/ming-claude/ccsl/internal/debug"
 	gitpkg "github.com/ming-claude/ccsl/internal/git"
@@ -95,12 +95,13 @@ func RunStatusline() error {
 		t0 := time.Now()
 		defer func() { tNpm = time.Since(t0).Milliseconds() }()
 		if stdin.Version != "" {
-			home, _ := os.UserHomeDir()
-			channel := npm.ReadChannel(home)
-			client := &npm.VersionClient{
-				CacheDir: filepath.Join(home, ".claude", "ccsl", "cache"),
+			if dir, err := claudedir.Dir(); err == nil {
+				channel := npm.ReadChannel(filepath.Join(dir, "settings.json"))
+				client := &npm.VersionClient{
+					CacheDir: filepath.Join(dir, "ccsl", "cache"),
+				}
+				versionInfo = client.Check(stdin.Version, channel)
 			}
-			versionInfo = client.Check(stdin.Version, channel)
 		}
 		return nil
 	})
@@ -222,7 +223,7 @@ func RunStatusline() error {
 	}
 
 	// 9. Snapshot: mirror the raw Claude Code payload to
-	// ~/.claude/statusline-snapshot.json for external tools (menu-bar apps,
+	// $CLAUDE_CONFIG_DIR/statusline-snapshot.json (default ~/.claude) for external tools (menu-bar apps,
 	// dashboards). Best-effort — a failure must never disrupt the statusline.
 	if cfg.Snapshot {
 		_ = snapshot.Write(rawStdin)

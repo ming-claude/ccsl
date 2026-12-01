@@ -9,12 +9,13 @@ import (
 
 	gojson "github.com/goccy/go-json"
 
+	"github.com/ming-claude/ccsl/internal/claudedir"
 	gitpkg "github.com/ming-claude/ccsl/internal/git"
 	"github.com/ming-claude/ccsl/internal/npm"
 	"github.com/ming-claude/ccsl/internal/render"
 )
 
-// logPath is resolved lazily from the user's home directory.
+// logPath is resolved lazily from Claude Code's config directory.
 // Tests can override it before calling Log().
 var (
 	logPath  string
@@ -25,12 +26,11 @@ var (
 
 func initPaths() {
 	pathOnce.Do(func() {
-		home, err := os.UserHomeDir()
+		dir, err := claudedir.Path("ccsl")
 		if err != nil {
 			// Fallback: use a dot-dir in the current working directory.
-			home = "."
+			dir = filepath.Join(".", ".claude", "ccsl")
 		}
-		dir := filepath.Join(home, ".claude", "ccsl")
 		logPath = filepath.Join(dir, "debug.jsonl")
 	})
 }

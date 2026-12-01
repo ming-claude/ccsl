@@ -1,5 +1,6 @@
 // Package snapshot mirrors the Claude Code statusline payload to
-// ~/.claude/statusline-snapshot.json so external tools (menu-bar apps,
+// statusline-snapshot.json in Claude Code's config directory
+// ($CLAUDE_CONFIG_DIR, default ~/.claude) so external tools (menu-bar apps,
 // dashboards) can read the live session state without installing their own
 // statusline bridge.
 //
@@ -13,23 +14,22 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/ming-claude/ccsl/internal/claudedir"
 )
 
-// FileName is the fixed filename external tools look for under ~/.claude.
+// FileName is the fixed filename external tools look for in Claude Code's
+// config directory.
 const FileName = "statusline-snapshot.json"
 
-// Path returns the absolute path to the snapshot file
-// (~/.claude/statusline-snapshot.json).
+// Path returns the path to the snapshot file
+// ($CLAUDE_CONFIG_DIR/statusline-snapshot.json, default ~/.claude/...).
 func Path() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("get home dir: %w", err)
-	}
-	return filepath.Join(home, ".claude", FileName), nil
+	return claudedir.Path(FileName)
 }
 
-// Write atomically writes data to the snapshot file, creating ~/.claude if it
-// does not exist. data is written byte-for-byte (no re-encoding).
+// Write atomically writes data to the snapshot file, creating the config
+// directory if it does not exist. data is written byte-for-byte (no re-encoding).
 func Write(data []byte) error {
 	path, err := Path()
 	if err != nil {

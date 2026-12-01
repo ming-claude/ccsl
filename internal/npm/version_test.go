@@ -204,7 +204,7 @@ func TestReadChannel_PresentInSettings(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	got := ReadChannel(home)
+	got := ReadChannel(filepath.Join(dir, "settings.json"))
 	if got != "stable" {
 		t.Errorf("ReadChannel = %q, want %q", got, "stable")
 	}
@@ -220,7 +220,7 @@ func TestReadChannel_MissingField(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	got := ReadChannel(home)
+	got := ReadChannel(filepath.Join(dir, "settings.json"))
 	if got != "latest" {
 		t.Errorf("ReadChannel = %q, want %q", got, "latest")
 	}
@@ -228,7 +228,7 @@ func TestReadChannel_MissingField(t *testing.T) {
 
 func TestReadChannel_FileMissing(t *testing.T) {
 	home := t.TempDir()
-	got := ReadChannel(home)
+	got := ReadChannel(filepath.Join(home, "settings.json"))
 	if got != "latest" {
 		t.Errorf("ReadChannel = %q, want %q", got, "latest")
 	}
@@ -244,7 +244,7 @@ func TestReadChannel_InvalidJSON(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	got := ReadChannel(home)
+	got := ReadChannel(filepath.Join(dir, "settings.json"))
 	if got != "latest" {
 		t.Errorf("ReadChannel = %q, want %q", got, "latest")
 	}
@@ -260,13 +260,13 @@ func TestReadChannel_EmptyString(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	got := ReadChannel(home)
+	got := ReadChannel(filepath.Join(dir, "settings.json"))
 	if got != "latest" {
 		t.Errorf("ReadChannel = %q, want %q", got, "latest")
 	}
 }
 
-func TestReadChannel_EmptyHome(t *testing.T) {
+func TestReadChannel_EmptyPath(t *testing.T) {
 	got := ReadChannel("")
 	if got != "latest" {
 		t.Errorf("ReadChannel(\"\") = %q, want %q", got, "latest")

@@ -202,17 +202,17 @@ func parseSemver(v string) [3]int {
 	return parts
 }
 
-// ReadChannel returns the auto-update channel configured in
-// <home>/.claude/settings.json's autoUpdatesChannel field.
-// Returns "latest" on any failure (missing file, invalid JSON,
+// ReadChannel returns the auto-update channel configured in the given Claude
+// Code settings.json's autoUpdatesChannel field.
+// Returns "latest" on any failure (empty path, missing file, invalid JSON,
 // missing or empty field) for graceful fallback.
-func ReadChannel(home string) string {
+func ReadChannel(settingsPath string) string {
 	const fallback = "latest"
-	if home == "" {
+	if settingsPath == "" {
 		return fallback
 	}
 
-	data, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	data, err := os.ReadFile(settingsPath)
 	if err != nil {
 		return fallback
 	}
