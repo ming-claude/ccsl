@@ -220,7 +220,7 @@ func TestLoadPreset_Unknown(t *testing.T) {
 
 func TestLoadTheme_AllThemes(t *testing.T) {
 	expectedGroups := []string{
-		"model", "git", "context", "tokens", "cost", "usage_5hour", "usage_weekly",
+		"model", "git", "context", "tokens", "cache", "cost", "usage_5hour", "usage_weekly",
 		"version", "session", "speed", "diff", "activity", "live", "cwd", "env", "clock",
 	}
 
@@ -234,16 +234,16 @@ func TestLoadTheme_AllThemes(t *testing.T) {
 				t.Error("theme should have colors")
 			}
 
-			// Verify all 16 groups are present.
+			// Verify every group is present.
 			for _, grp := range expectedGroups {
 				if _, ok := theme.Colors[grp]; !ok {
 					t.Errorf("theme missing group color %q", grp)
 				}
 			}
 
-			// Verify exactly 16 color entries (no leftover old segment keys).
-			if len(theme.Colors) != 16 {
-				t.Errorf("got %d color entries, want 16", len(theme.Colors))
+			// Verify exactly one color entry per group (no leftover old segment keys).
+			if len(theme.Colors) != len(expectedGroups) {
+				t.Errorf("got %d color entries, want %d", len(theme.Colors), len(expectedGroups))
 			}
 
 			if theme.Variant == "block" {

@@ -14,7 +14,7 @@
 - Single-process pipe model: CC pipes JSON via stdin → ccsl renders ANSI output to stdout; interactive TTY → config TUI
 - `cmd/statusline.go` — main pipeline: stdin → concurrent fetch → render → stdout
 - `cmd/config.go` — TUI config entry point (bubbletea)
-- `internal/segment/` — ~50 segments (16 groups + ~35 leaf segments), each implements `Segment` interface
+- `internal/segment/` — ~50 segments (17 groups + ~35 leaf segments), each implements `Segment` interface
 - `internal/render/` — ANSI primitives + line renderer with width budget + SmartAlign (see [docs/smartalign.md](docs/smartalign.md))
 - `internal/transcript/` — JSONL parser with event normalization
 - `internal/style/` — Nerd Font icon mapping + ANSI color styles

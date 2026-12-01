@@ -6,6 +6,7 @@
     "git":      {"fg": "#a3be8c", "bg": "#2e3b30", "positive": "#a3be8c", "negative": "#bf616a"},
     "context":  {"fg": "#81a1c1", "bg": "#2e3440"},
     "tokens":   {"fg": "#88c0d0", "bg": "#2e3440"},
+    "cache":    {"fg": "#b48ead", "bg": "#3b2e42"},
     "cost":     {"fg": "#ebcb8b", "bg": "#3b3428"},
     "usage_5hour":  {"fg": "#d08770", "bg": "#3b2e28"},
     "usage_weekly": {"fg": "#5e81ac", "bg": "#2e3440"},

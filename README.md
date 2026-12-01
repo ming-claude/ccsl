@@ -12,7 +12,7 @@ A custom status line for [Claude Code](https://docs.anthropic.com/en/docs/claude
 
 ## Features
 
-- **16 segment groups** — model, git, context window, tokens, cost, API usage, weekly stats, version, session, speed, diff, activity, live, cwd, clock, environment
+- **17 segment groups** — model, git, context window, tokens, prompt cache, cost, API usage, weekly stats, version, session, speed, diff, activity, live, cwd, clock, environment
 - **8 color themes** — Catppuccin, Cyberpunk, Dracula, Gruvbox, High Contrast, Monochrome, Nord, Solarized Light (with block variants)
 - **4 presets** — minimal, standard, full, dev
 - **TUI config editor** — run `ccsl` interactively to configure themes, presets, and segments

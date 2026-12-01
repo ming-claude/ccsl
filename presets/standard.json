@@ -1,7 +1,7 @@
 {
   "lines": [
     ["model", "cwd", "git"],
-    ["context", "tokens", "cost"],
+    ["context", "tokens", "cache", "cost"],
     ["usage_5hour", "usage_weekly", "version", "clock"]
   ],
   "disabled": []

@@ -51,13 +51,13 @@ func TestDefaultIcon(t *testing.T) {
 }
 
 func TestDefaultIcon_AllGroupsCovered(t *testing.T) {
-	// Verify all 14 groups have entries for all 3 modes.
+	// Verify all groups have entries for all 3 modes.
 	expectedGroups := []string{
-		"model", "git", "context", "tokens", "cost", "usage_5hour", "usage_weekly", "version",
+		"model", "git", "context", "tokens", "cache", "cost", "usage_5hour", "usage_weekly", "version",
 		"session", "speed", "diff", "activity", "live", "cwd", "env",
 	}
-	if len(expectedGroups) != 15 {
-		t.Fatalf("expected 15 groups in test list, got %d", len(expectedGroups))
+	if len(expectedGroups) != 16 {
+		t.Fatalf("expected 16 groups in test list, got %d", len(expectedGroups))
 	}
 
 	modes := []segment.StyleMode{segment.StylePlain, segment.StyleNerdFont, segment.StylePowerline}

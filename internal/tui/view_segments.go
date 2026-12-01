@@ -17,6 +17,7 @@ var groupChildren = map[string][]string{
 	"git":          {"branch", "changes", "insertions", "deletions", "worktree"},
 	"context":      {"bar", "pct", "length"},
 	"tokens":       {"input", "output", "cached", "total"},
+	"cache":        {"ttl", "hit"},
 	"cost":         {},
 	"usage_5hour":  {},
 	"usage_weekly": {},

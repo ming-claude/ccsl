@@ -2,6 +2,7 @@ package tui
 
 import (
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -14,6 +15,13 @@ import (
 	"github.com/ming-claude/ccsl/internal/segment"
 	"github.com/ming-claude/ccsl/internal/style"
 	"github.com/ming-claude/ccsl/internal/transcript"
+)
+
+var (
+	// previewCacheExpiry keeps the preview's prompt cache warm for 52 minutes
+	// from process start, so the cache group shows a countdown.
+	previewCacheExpiry   = time.Now().Add(52*time.Minute + 30*time.Second).Unix()
+	previewCacheHitRatio = 0.72
 )
 
 // mockRenderContext builds a RenderContext with representative mock data
@@ -54,6 +62,13 @@ func mockRenderContext() *segment.RenderContext {
 				SevenDay: &input.RateLimit{
 					UsedPercentage: 18,
 				},
+			},
+			PromptCache: &input.PromptCache{
+				Warm:            true,
+				CachingObserved: true,
+				TTL:             "1h",
+				ExpiresAt:       &previewCacheExpiry,
+				HitRatio:        &previewCacheHitRatio,
 			},
 			Vim:         &input.VimInfo{Mode: "NORMAL"},
 			OutputStyle: &input.OutputStyle{Name: "normal"},

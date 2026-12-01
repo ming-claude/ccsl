@@ -6,6 +6,7 @@
     "git":      {"fg": "#50fa7b", "positive": "#50fa7b", "negative": "#ff5555"},
     "context":  "#8be9fd",
     "tokens":   "#8be9fd",
+    "cache":    "#bd93f9",
     "cost":     "#f1fa8c",
     "usage_5hour":  "#ffb86c",
     "usage_weekly": "#8be9fd",

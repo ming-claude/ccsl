@@ -17,6 +17,7 @@ type StdinData struct {
 	OutputStyle    *OutputStyle   `json:"output_style"`
 	Effort         *EffortInfo    `json:"effort"`
 	FastMode       bool           `json:"fast_mode"`
+	PromptCache    *PromptCache   `json:"prompt_cache"`
 	ExceedsTokens  bool           `json:"exceeds_200k_tokens"`
 }
 
@@ -89,4 +90,18 @@ type OutputStyle struct {
 // does not support the effort parameter. Level is one of low/medium/high/xhigh/max.
 type EffortInfo struct {
 	Level string `json:"level"`
+}
+
+// PromptCache is the main conversation's prompt-cache health. Absent until the
+// first API response. ExpiresAt, HitRatio and RecacheTokensIfCold are null in
+// some states (no cache tokens on the last response, right after compaction).
+type PromptCache struct {
+	Warm                bool     `json:"warm"`             // cached prefix still inside its TTL
+	CachingObserved     bool     `json:"caching_observed"` // false: caching off / not reported
+	TTL                 string   `json:"ttl"`              // "5m" | "1h"
+	ExpiresAt           *int64   `json:"expires_at"`       // unix seconds when the prefix goes cold
+	Requests            int      `json:"requests"`
+	Misses              int      `json:"misses"`
+	HitRatio            *float64 `json:"hit_ratio"`              // 0-1
+	RecacheTokensIfCold *int     `json:"recache_tokens_if_cold"` // tokens the next request re-caches if cold
 }

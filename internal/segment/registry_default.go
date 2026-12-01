@@ -1,6 +1,6 @@
 package segment
 
-// DefaultRegistry creates a Registry pre-populated with the 16 segment groups.
+// DefaultRegistry creates a Registry pre-populated with the 17 segment groups.
 func DefaultRegistry() *Registry {
 	r := NewRegistry()
 
@@ -8,6 +8,7 @@ func DefaultRegistry() *Registry {
 	r.Register(&GitGroup{})
 	r.Register(&ContextGroup{})
 	r.Register(&TokensGroup{})
+	r.Register(&CacheGroup{})
 	r.Register(&CostGroup{})
 	r.Register(&UsageGroup{})
 	r.Register(&WeeklyGroup{})
