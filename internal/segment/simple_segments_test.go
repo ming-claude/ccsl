@@ -57,6 +57,21 @@ func TestModelSegment(t *testing.T) {
 			want:  "Opus 4.7",
 		},
 		{
+			name:  "fast mode joins effort inside existing parens",
+			stdin: &input.StdinData{Model: &input.Model{DisplayName: "Opus 4.7 (1M context)"}, Effort: &input.EffortInfo{Level: "xhigh"}, FastMode: true},
+			want:  "Opus 4.7 (1M | xhigh | fast)",
+		},
+		{
+			name:  "fast mode alone wraps in fresh parens",
+			stdin: &input.StdinData{Model: &input.Model{DisplayName: "Opus 4.7"}, FastMode: true},
+			want:  "Opus 4.7 (fast)",
+		},
+		{
+			name:  "bare context parens collapse",
+			stdin: &input.StdinData{Model: &input.Model{DisplayName: "Opus 4.7 (context)"}},
+			want:  "Opus 4.7",
+		},
+		{
 			name:  "empty effort level treated as absent",
 			stdin: &input.StdinData{Model: &input.Model{DisplayName: "Opus 4.7 (1M context)"}, Effort: &input.EffortInfo{Level: ""}},
 			want:  "Opus 4.7 (1M)",

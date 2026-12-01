@@ -3,8 +3,8 @@ package segment
 import "strings"
 
 // ModelSegment displays the model display name from stdin, folding in the
-// reasoning effort level when present.
-// e.g. "Opus 4.7 (1M | xhigh)" or "Opus 4.7 (xhigh)" or "Opus 4.7 (1M)"
+// reasoning effort level and fast mode when present.
+// e.g. "Opus 4.7 (1M | xhigh | fast)", "Opus 4.7 (xhigh)" or "Opus 4.7 (1M)"
 type ModelSegment struct{}
 
 func (s *ModelSegment) Name() string         { return "model" }
@@ -23,23 +23,28 @@ func (s *ModelSegment) Render(ctx *RenderContext) (*SegmentOutput, error) {
 	if name == "" {
 		name = stdin.Model.ID
 	}
-	var effort string
+	var effort, fast string
 	if stdin.Effort != nil {
 		effort = stdin.Effort.Level
 	}
-	return &SegmentOutput{Primary: decorateModelName(name, effort)}, nil
+	if stdin.FastMode {
+		fast = "fast"
+	}
+	return &SegmentOutput{Primary: decorateModelName(name, effort, fast)}, nil
 }
 
-// decorateModelName folds the effort level into the model name. If the name
-// ends with a parenthesized suffix (e.g. CC's "Opus 4.7 (1M context)"), the
-// literal "context" token is dropped and the effort is appended inside the
-// parens. Otherwise the effort is wrapped in a fresh pair of parens. When no
-// effort is present the name is returned with only the "context" trim applied.
-func decorateModelName(name, effort string) string {
+// decorateModelName folds tags (effort level, fast mode, ...) into the model
+// name. If the name ends with a parenthesized suffix (e.g. CC's
+// "Opus 4.7 (1M context)"), the literal "context" token is dropped and the
+// tags are appended inside the parens, " | "-separated. Otherwise the tags are
+// wrapped in a fresh pair of parens. Empty tags are skipped; with none left the
+// name is returned with only the "context" trim applied.
+func decorateModelName(name string, tags ...string) string {
+	var parts []string
 	open := strings.LastIndex(name, "(")
 	if open >= 0 && strings.HasSuffix(name, ")") {
-		prefix := name[:open]
 		inner := name[open+1 : len(name)-1]
+		name = strings.TrimRight(name[:open], " ")
 
 		// Drop the literal "context" token, keep the rest: "1M context" -> "1M".
 		fields := strings.Fields(inner)
@@ -49,23 +54,17 @@ func decorateModelName(name, effort string) string {
 				kept = append(kept, f)
 			}
 		}
-		inner = strings.Join(kept, " ")
-
-		if effort != "" {
-			if inner == "" {
-				inner = effort
-			} else {
-				inner += " | " + effort
-			}
+		if len(kept) > 0 {
+			parts = append(parts, strings.Join(kept, " "))
 		}
-		if inner == "" {
-			return strings.TrimRight(prefix, " ")
+	}
+	for _, t := range tags {
+		if t != "" {
+			parts = append(parts, t)
 		}
-		return prefix + "(" + inner + ")"
 	}
-
-	if effort != "" {
-		return name + " (" + effort + ")"
+	if len(parts) == 0 {
+		return name
 	}
-	return name
+	return name + " (" + strings.Join(parts, " | ") + ")"
 }

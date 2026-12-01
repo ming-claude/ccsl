@@ -16,6 +16,7 @@ type StdinData struct {
 	Worktree       *WorktreeInfo  `json:"worktree"`
 	OutputStyle    *OutputStyle   `json:"output_style"`
 	Effort         *EffortInfo    `json:"effort"`
+	FastMode       bool           `json:"fast_mode"`
 	ExceedsTokens  bool           `json:"exceeds_200k_tokens"`
 }
 

@@ -31,6 +31,7 @@ func TestReadStdin_ValidJSON(t *testing.T) {
 		"agent": {"name": "task"},
 		"worktree": {"name": "feat-branch", "path": "/tmp/wt", "branch": "feat-branch", "original_cwd": "/home/user/project", "original_branch": "main"},
 		"output_style": {"name": "concise"},
+		"fast_mode": true,
 		"exceeds_200k_tokens": false
 	}`
 
@@ -95,6 +96,9 @@ func TestReadStdin_ValidJSON(t *testing.T) {
 	}
 	if got.OutputStyle == nil || got.OutputStyle.Name != "concise" {
 		t.Errorf("OutputStyle = %+v, want Name=concise", got.OutputStyle)
+	}
+	if !got.FastMode {
+		t.Error("FastMode = false, want true")
 	}
 	if got.ExceedsTokens {
 		t.Error("ExceedsTokens = true, want false")
