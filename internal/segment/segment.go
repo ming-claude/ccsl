@@ -5,6 +5,7 @@ import (
 	gitpkg "github.com/ming-claude/ccsl/internal/git"
 	"github.com/ming-claude/ccsl/internal/input"
 	"github.com/ming-claude/ccsl/internal/npm"
+	"github.com/ming-claude/ccsl/internal/ratelimit"
 	"github.com/ming-claude/ccsl/internal/transcript"
 )
 
@@ -35,6 +36,11 @@ type RenderContext struct {
 	// AutoCompact is the configured auto-compact window, nil when none is
 	// set (the payload's model window then stands).
 	AutoCompact *autocompact.Window
+
+	// RateLimitMemory is the last resets_at seen per rate-limit window
+	// across runs, nil when unavailable. It tells a window that just reset
+	// from one the account does not have.
+	RateLimitMemory *ratelimit.Memory
 
 	MemoryPct string // from vm_stat
 

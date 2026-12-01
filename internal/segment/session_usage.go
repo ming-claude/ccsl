@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ming-claude/ccsl/internal/input"
+	"github.com/ming-claude/ccsl/internal/ratelimit"
 	"github.com/ming-claude/ccsl/internal/render"
 )
 
@@ -18,10 +19,20 @@ func (s *SessionUsageSegment) DefaultIcon(_ StyleMode) string { return "" }
 func (s *SessionUsageSegment) DefaultPriority() int           { return 10 }
 
 func (s *SessionUsageSegment) Render(ctx *RenderContext) (*SegmentOutput, error) {
-	return renderUsagePeriod(ctx,
-		func(rl *input.RateLimits) *input.RateLimit { return rl.FiveHour },
-		"\U000F13AB", // nf-md-timer_sand (5h)
-	)
+	return renderUsagePeriod(ctx, usageWindow{
+		pick:       func(rl *input.RateLimits) *input.RateLimit { return rl.FiveHour },
+		remembered: func(m ratelimit.Memory) int64 { return m.FiveHour },
+		length:     ratelimit.FiveHourLength,
+		timerIcon:  "\U000F13AB", // nf-md-timer_sand (5h)
+	})
+}
+
+// usageWindow describes one rate-limit window for renderUsagePeriod.
+type usageWindow struct {
+	pick       func(*input.RateLimits) *input.RateLimit
+	remembered func(ratelimit.Memory) int64
+	length     time.Duration
+	timerIcon  string
 }
 
 // renderUsagePeriod is the shared logic for SessionUsageSegment and
@@ -36,14 +47,12 @@ func (s *SessionUsageSegment) Render(ctx *RenderContext) (*SegmentOutput, error)
 //     window — Ultra plans carry no 5-hour limit, only seven_day — and also
 //     once its resets_at has passed, until the next response opens a new one.
 //
-// Either way there is no figure worth showing, so a missing window inside a
-// present rate_limits hides the segment, and a missing rate_limits shows
-// "loading..." only until the transcript proves a response has arrived.
-func renderUsagePeriod(
-	ctx *RenderContext,
-	stdinRL func(*input.RateLimits) *input.RateLimit,
-	timerIcon string,
-) (*SegmentOutput, error) {
+// The payload cannot tell those two apart, so ctx.RateLimitMemory does: a
+// missing window remembered to have expired within one window length has
+// reset and shows 0%; any other missing window is hidden. A missing
+// rate_limits shows "loading..." only until the transcript proves a response
+// has arrived.
+func renderUsagePeriod(ctx *RenderContext, w usageWindow) (*SegmentOutput, error) {
 	if ctx.Stdin == nil {
 		return nil, nil
 	}
@@ -55,9 +64,14 @@ func renderUsagePeriod(
 		return &SegmentOutput{Primary: "loading..."}, nil
 	}
 
-	rl := stdinRL(ctx.Stdin.RateLimits)
+	rl := w.pick(ctx.Stdin.RateLimits)
 	if rl == nil {
-		return nil, nil // no such window (Ultra: no 5h limit) or it just reset
+		if m := ctx.RateLimitMemory; m != nil && ratelimit.JustReset(w.remembered(*m), w.length, time.Now()) {
+			// Reset and not reopened yet: the new window starts empty, and its
+			// countdown begins with the next request.
+			return &SegmentOutput{Primary: render.ProgressBar(0, 10) + " 0%"}, nil
+		}
+		return nil, nil // the account has no such window (Ultra: no 5h limit)
 	}
 
 	stale := isRateLimitOutdated(ctx, rl)
@@ -71,7 +85,7 @@ func renderUsagePeriod(
 	}
 	if rl.ResetsAt > 0 {
 		if remaining := time.Until(time.Unix(rl.ResetsAt, 0)); remaining > 0 {
-			primary += " " + timerIcon + " " + formatCountdown(remaining)
+			primary += " " + w.timerIcon + " " + formatCountdown(remaining)
 		}
 	}
 

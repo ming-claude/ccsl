@@ -13,6 +13,7 @@ import (
 	"github.com/ming-claude/ccsl/internal/claudedir"
 	gitpkg "github.com/ming-claude/ccsl/internal/git"
 	"github.com/ming-claude/ccsl/internal/npm"
+	"github.com/ming-claude/ccsl/internal/ratelimit"
 	"github.com/ming-claude/ccsl/internal/render"
 )
 
@@ -73,6 +74,7 @@ type Entry struct {
 	Transcript  *TranscriptSummary  `json:"transcript,omitempty"`
 	NpmVersion  *npm.VersionInfo    `json:"npm_version,omitempty"`
 	AutoCompact *autocompact.Window `json:"auto_compact,omitempty"`
+	RateLimits  *ratelimit.Memory   `json:"rate_limit_memory,omitempty"`
 	MemoryPct   string              `json:"memory_pct,omitempty"`
 
 	SmartAlign  *render.AlignDiagram `json:"smart_align,omitempty"`

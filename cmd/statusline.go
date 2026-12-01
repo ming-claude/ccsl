@@ -16,6 +16,7 @@ import (
 	"github.com/ming-claude/ccsl/internal/input"
 	"github.com/ming-claude/ccsl/internal/npm"
 	"github.com/ming-claude/ccsl/internal/pipeline"
+	"github.com/ming-claude/ccsl/internal/ratelimit"
 	"github.com/ming-claude/ccsl/internal/render"
 	"github.com/ming-claude/ccsl/internal/segment"
 	"github.com/ming-claude/ccsl/internal/snapshot"
@@ -60,10 +61,11 @@ func RunStatusline() error {
 		transcData  *transcript.TranscriptData
 		versionInfo *npm.VersionInfo
 		compactWin  *autocompact.Window
+		rlMemory    *ratelimit.Memory
 		memoryPct   string
 
-		tGit, tTranscript, tNpm, tCompact, tMemory int64
-		gitTimingLocal                             map[string]int64
+		tGit, tTranscript, tNpm, tCompact, tRateLimit, tMemory int64
+		gitTimingLocal                                         map[string]int64
 	)
 
 	g := new(errgroup.Group)
@@ -125,6 +127,16 @@ func RunStatusline() error {
 		return nil
 	})
 
+	g.Go(func() error {
+		t0 := time.Now()
+		defer func() { tRateLimit = time.Since(t0).Milliseconds() }()
+		if p, err := claudedir.Path("ccsl", "cache", ratelimit.FileName); err == nil {
+			m := ratelimit.Observe(p, stdin.RateLimits, time.Now())
+			rlMemory = &m
+		}
+		return nil
+	})
+
 	if !cfg.Disabled["env"] && !cfg.Disabled["env.memory_usage"] {
 		g.Go(func() error {
 			t0 := time.Now()
@@ -143,6 +155,7 @@ func RunStatusline() error {
 		fetchDetail["transcript"] = tTranscript
 		fetchDetail["npm_version"] = tNpm
 		fetchDetail["auto_compact"] = tCompact
+		fetchDetail["rate_limit_memory"] = tRateLimit
 		fetchDetail["memory"] = tMemory
 		for k, v := range gitTimingLocal {
 			fetchDetail[k] = v
@@ -170,14 +183,15 @@ func RunStatusline() error {
 	}
 
 	ctx := &segment.RenderContext{
-		Stdin:       stdin,
-		Transcript:  transcData,
-		Git:         gitData,
-		NpmVersion:  versionInfo,
-		AutoCompact: compactWin,
-		MemoryPct:   memoryPct,
-		Style:       styleMode,
-		Disabled:    cfg.Disabled,
+		Stdin:           stdin,
+		Transcript:      transcData,
+		Git:             gitData,
+		NpmVersion:      versionInfo,
+		AutoCompact:     compactWin,
+		MemoryPct:       memoryPct,
+		Style:           styleMode,
+		RateLimitMemory: rlMemory,
+		Disabled:        cfg.Disabled,
 	}
 
 	// 6. Build elements using shared pipeline.
@@ -225,6 +239,7 @@ func RunStatusline() error {
 			Transcript:    transcSummary,
 			NpmVersion:    versionInfo,
 			AutoCompact:   compactWin,
+			RateLimits:    rlMemory,
 			MemoryPct:     memoryPct,
 			SmartAlign:    alignDiagram,
 			OutputLines:   outputLines,

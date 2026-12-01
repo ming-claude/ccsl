@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/ming-claude/ccsl/internal/input"
+	"github.com/ming-claude/ccsl/internal/ratelimit"
+	"github.com/ming-claude/ccsl/internal/render"
 	"github.com/ming-claude/ccsl/internal/transcript"
 )
 
@@ -255,5 +257,53 @@ func TestUsage_NoRateLimitsAfterResponse_Hidden(t *testing.T) {
 		if out != nil {
 			t.Errorf("%s = %q, want hidden (nil)", name, out.Primary)
 		}
+	}
+}
+
+// Claude Code drops a window once its resets_at passes, so right after a Max
+// account's 5h reset the payload looks like Ultra's. The remembered reset
+// tells them apart.
+func TestUsage_MissingWindowUsesMemory(t *testing.T) {
+	now := time.Now()
+	weeklyOnly := func() *input.StdinData {
+		return &input.StdinData{RateLimits: &input.RateLimits{
+			SevenDay: &input.RateLimit{UsedPercentage: 3, ResetsAt: now.Add(96 * time.Hour).Unix()},
+		}}
+	}
+	tests := []struct {
+		name   string
+		stdin  *input.StdinData
+		memory *ratelimit.Memory
+		want   string // "" = hidden
+	}{
+		{"just reset shows a fresh window", weeklyOnly(),
+			&ratelimit.Memory{FiveHour: now.Add(-8 * time.Minute).Unix()}, render.ProgressBar(0, 10) + " 0%"},
+		{"never seen stays hidden (Ultra)", weeklyOnly(),
+			&ratelimit.Memory{}, ""},
+		{"reset longer than a window ago stays hidden", weeklyOnly(),
+			&ratelimit.Memory{FiveHour: now.Add(-6 * time.Hour).Unix()}, ""},
+		{"no memory available stays hidden", weeklyOnly(), nil, ""},
+		{"no rate_limits at all ignores memory", &input.StdinData{},
+			&ratelimit.Memory{FiveHour: now.Add(-8 * time.Minute).Unix()}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := &RenderContext{
+				Stdin:           tt.stdin,
+				Transcript:      &transcript.TranscriptData{LastResponseTime: now.Add(-time.Minute)},
+				RateLimitMemory: tt.memory,
+			}
+			out, err := (&SessionUsageSegment{}).Render(ctx)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			var got string
+			if out != nil {
+				got = out.Primary
+			}
+			if got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
