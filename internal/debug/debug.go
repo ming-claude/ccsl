@@ -18,9 +18,12 @@ import (
 
 	gojson "github.com/goccy/go-json"
 
+	"github.com/ming-claude/ccsl/internal/autocompact"
+	"github.com/ming-claude/ccsl/internal/claudedir"
 	"github.com/ming-claude/ccsl/internal/config"
 	gitpkg "github.com/ming-claude/ccsl/internal/git"
 	"github.com/ming-claude/ccsl/internal/npm"
+	"github.com/ming-claude/ccsl/internal/ratelimit"
 	"github.com/ming-claude/ccsl/internal/render"
 	"github.com/ming-claude/ccsl/internal/transcript"
 )
@@ -32,6 +35,7 @@ import (
 // file is rotated to a single .1 sibling.
 const maxLogBytes = 4 << 20
 
+// logPath is resolved lazily from Claude Code's config directory.
 var (
 	logPath  string
 	pathOnce sync.Once
@@ -41,11 +45,12 @@ var (
 
 func initPaths() {
 	pathOnce.Do(func() {
-		home, err := os.UserHomeDir()
+		dir, err := claudedir.Path("ccsl")
 		if err != nil {
-			home = "."
+			// Fallback: use a dot-dir in the current working directory.
+			dir = filepath.Join(".", ".claude", "ccsl")
 		}
-		logPath = filepath.Join(home, ".claude", "ccsl", "debug.jsonl")
+		logPath = filepath.Join(dir, "debug.jsonl")
 	})
 }
 
@@ -82,11 +87,13 @@ type Entry struct {
 	FetchMs     map[string]int64  `json:"fetch_ms,omitempty"`
 	FetchErrors map[string]string `json:"fetch_errors,omitempty"`
 
-	Git        *gitpkg.GitData            `json:"git,omitempty"`
-	Transcript *transcript.TranscriptData `json:"transcript,omitempty"`
-	NpmVersion *npm.VersionInfo           `json:"npm_version,omitempty"`
-	MemoryPct  string                     `json:"memory_pct,omitempty"`
-	Subagents  *transcript.SubagentStats  `json:"subagents,omitempty"`
+	Git         *gitpkg.GitData            `json:"git,omitempty"`
+	Transcript  *transcript.TranscriptData `json:"transcript,omitempty"`
+	NpmVersion  *npm.VersionInfo           `json:"npm_version,omitempty"`
+	AutoCompact *autocompact.Window        `json:"auto_compact,omitempty"`
+	RateLimits  *ratelimit.Memory          `json:"rate_limit_memory,omitempty"`
+	MemoryPct   string                     `json:"memory_pct,omitempty"`
+	Subagents   *transcript.SubagentStats  `json:"subagents,omitempty"`
 
 	SmartAlign  *render.AlignDiagram `json:"smart_align,omitempty"`
 	OutputLines []string             `json:"output_lines,omitempty"`
@@ -102,6 +109,8 @@ type ResultInfo struct {
 	Failures     map[string]string
 	Git          *gitpkg.GitData
 	Npm          *npm.VersionInfo
+	AutoCompact  *autocompact.Window
+	RateLimits   *ratelimit.Memory
 	MemoryPct    string
 	Subagents    transcript.SubagentStats
 	Transcript   *transcript.TranscriptData
@@ -145,6 +154,8 @@ func (r *Record) Result(info *ResultInfo) {
 	r.entry.FetchErrors = info.Failures
 	r.entry.Git = info.Git
 	r.entry.NpmVersion = info.Npm
+	r.entry.AutoCompact = info.AutoCompact
+	r.entry.RateLimits = info.RateLimits
 	r.entry.MemoryPct = info.MemoryPct
 	r.entry.Transcript = info.Transcript
 	r.entry.SmartAlign = info.SmartAlign

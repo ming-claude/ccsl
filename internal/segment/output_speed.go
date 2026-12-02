@@ -2,6 +2,8 @@ package segment
 
 import (
 	"fmt"
+
+	"github.com/ming-claude/ccsl/internal/transcript"
 )
 
 // OutputSpeedSegment displays the session-average output token throughput.
@@ -10,17 +12,28 @@ type OutputSpeedSegment struct{}
 func (s *OutputSpeedSegment) Name() string { return "output_speed" }
 
 func (s *OutputSpeedSegment) Render(ctx *RenderContext) *SegmentOutput {
+	return renderSpeed(ctx, func(us transcript.UsageStats) int { return us.OutputTokens })
+}
+
+// renderSpeed divides the session's cumulative tokens (picked from the
+// transcript) by the cumulative API time from the payload's cost.
+//
+// The token count must come from the transcript: Claude Code's
+// context_window.total_input_tokens / total_output_tokens describe only the
+// latest request (the current context), not the session, so pairing them with
+// the session-wide total_api_duration_ms would understate the rate more the
+// longer the session ran.
+func renderSpeed(ctx *RenderContext, pick func(transcript.UsageStats) int) *SegmentOutput {
 	stdin := ctx.Stdin
-	if stdin == nil || stdin.Cost == nil || stdin.ContextWindow == nil {
+	if stdin == nil || stdin.Cost == nil || ctx.Transcript == nil {
 		return nil
 	}
-	if stdin.Cost.TotalAPIDurationMs == 0 {
+	if stdin.Cost.TotalAPIDurationMs <= 0 {
 		return nil
 	}
-	tokens := float64(stdin.ContextWindow.TotalOutputTokens)
+	tokens := float64(pick(ctx.Transcript.UsageStats))
 	seconds := float64(stdin.Cost.TotalAPIDurationMs) / 1000.0
-	speed := tokens / seconds
-	return &SegmentOutput{Primary: formatSpeed(speed)}
+	return &SegmentOutput{Primary: formatSpeed(tokens / seconds)}
 }
 
 // formatSpeed formats a token/s rate as "X tok/s" or "X.Xk tok/s".

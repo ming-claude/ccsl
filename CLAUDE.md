@@ -22,13 +22,16 @@
 - `internal/transcript/` — JSONL parser with event normalization
 - `internal/style/` — Nerd Font icon mapping + ANSI color styles
 - `internal/config/` — config file loading and preset management
+- `internal/claudedir/` — Claude Code config dir (`$CLAUDE_CONFIG_DIR`, default `~/.claude`); every path under it goes through here
+- `internal/autocompact/` — resolves Claude Code's auto-compact window (env + settings precedence, and "auto" via the feature flag cached in `.claude.json`), which the stdin payload omits
+- `internal/ratelimit/` — remembers each rate-limit window's last `resets_at` in `ccsl/cache/` so a window that just reset (dropped from the payload) shows 0% instead of reading as absent (Ultra has no 5h window)
 - `internal/tui/` — bubbletea TUI components for config editor
 - `internal/git/` — git status helpers (branch, diff stats)
 - `internal/input/` — stdin reader and JSON payload parsing
 - `internal/npm/` — npm (Claude Code) version checking
 - `internal/pipeline/` — shared render pipeline (used by statusline and TUI preview)
 - `internal/debug/` — opt-in JSONL diagnostics log
-- `internal/snapshot/` — mirrors the raw payload to `~/.claude/statusline-snapshot.json` for external tools
+- `internal/snapshot/` — mirrors the raw payload to `statusline-snapshot.json` in the Claude config dir for external tools
 - `themes/` — 8 embedded color themes (with block variants), go:embed in `themes/themes.go`
 - `presets/` — 4 embedded preset configs (minimal/standard/full/dev)
 

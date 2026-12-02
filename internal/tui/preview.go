@@ -17,6 +17,13 @@ import (
 	"github.com/ming-claude/ccsl/internal/transcript"
 )
 
+var (
+	// previewCacheExpiry keeps the preview's prompt cache warm for 52 minutes
+	// from process start, so the cache group shows a countdown.
+	previewCacheExpiry   = time.Now().Add(52*time.Minute + 30*time.Second).Unix()
+	previewCacheHitRatio = 0.72
+)
+
 // mockRenderContext builds a RenderContext with representative mock data
 // so the preview uses the real segment Render() pipeline.
 func mockRenderContext() *segment.RenderContext {
@@ -34,7 +41,7 @@ func mockRenderContext() *segment.RenderContext {
 			},
 			ContextWindow: &input.ContextWindow{
 				TotalInputTokens:  52000,
-				TotalOutputTokens: 8000,
+				TotalOutputTokens: 4000, // latest request only, mirrors CurrentUsage
 				ContextWindowSize: 1000000,
 				UsedPercentage:    &usedPct,
 				CurrentUsage: &input.CurrentUsage{
@@ -60,6 +67,13 @@ func mockRenderContext() *segment.RenderContext {
 					UsedPercentage: 18,
 					ResetsAt:       now.Add(72 * time.Hour).Unix(),
 				},
+			},
+			PromptCache: &input.PromptCache{
+				Warm:            true,
+				CachingObserved: true,
+				TTL:             "1h",
+				ExpiresAt:       &previewCacheExpiry,
+				HitRatio:        &previewCacheHitRatio,
 			},
 			Vim:         &input.VimInfo{Mode: "NORMAL"},
 			OutputStyle: &input.OutputStyle{Name: "normal"},

@@ -10,6 +10,7 @@ import (
 )
 
 func TestModelSegment(t *testing.T) {
+	fastOn := true
 	seg := &ModelSegment{}
 
 	tests := []struct {
@@ -56,6 +57,21 @@ func TestModelSegment(t *testing.T) {
 		{
 			name:  "no parens without effort unchanged",
 			stdin: &input.StdinData{Model: &input.Model{DisplayName: "Opus 4.7"}},
+			want:  "Opus 4.7",
+		},
+		{
+			name:  "fast mode joins effort inside existing parens",
+			stdin: &input.StdinData{Model: &input.Model{DisplayName: "Opus 4.7 (1M context)"}, Effort: &input.EffortInfo{Level: "xhigh"}, FastMode: &fastOn},
+			want:  "Opus 4.7 (1M | xhigh | fast)",
+		},
+		{
+			name:  "fast mode alone wraps in fresh parens",
+			stdin: &input.StdinData{Model: &input.Model{DisplayName: "Opus 4.7"}, FastMode: &fastOn},
+			want:  "Opus 4.7 (fast)",
+		},
+		{
+			name:  "bare context parens collapse",
+			stdin: &input.StdinData{Model: &input.Model{DisplayName: "Opus 4.7 (context)"}},
 			want:  "Opus 4.7",
 		},
 		{
@@ -537,9 +553,22 @@ func TestSessionIDSegment(t *testing.T) {
 func TestFastModeSegment(t *testing.T) {
 	seg := &FastModeSegment{}
 	on, off := true, false
+	model := &input.Model{DisplayName: "Opus 4.7"}
 
+	// The tag rides in the model name, so on its own the child stays quiet.
+	if out := seg.Render(&RenderContext{Stdin: &input.StdinData{Model: model, FastMode: &on}}); out != nil {
+		t.Errorf("fast mode on beside a model name: expected nil, got %+v", out)
+	}
+	// With the name hidden, or absent, the mode still shows.
+	hidden := &RenderContext{
+		Stdin:    &input.StdinData{Model: model, FastMode: &on},
+		Disabled: map[string]bool{"model.model": true},
+	}
+	if out := seg.Render(hidden); out == nil || out.Primary != "fast" {
+		t.Errorf("model child disabled: got %+v, want Primary %q", out, "fast")
+	}
 	if out := seg.Render(&RenderContext{Stdin: &input.StdinData{FastMode: &on}}); out == nil || out.Primary != "fast" {
-		t.Errorf("fast mode on: got %+v, want Primary %q", out, "fast")
+		t.Errorf("no model: got %+v, want Primary %q", out, "fast")
 	}
 	// Not fast is the normal state, and an older Claude Code says nothing at all.
 	if out := seg.Render(&RenderContext{Stdin: &input.StdinData{FastMode: &off}}); out != nil {
@@ -550,6 +579,24 @@ func TestFastModeSegment(t *testing.T) {
 	}
 	if out := seg.Render(&RenderContext{}); out != nil {
 		t.Errorf("nil stdin: expected nil, got %+v", out)
+	}
+}
+
+func TestModelGroup_FastModeSwitch(t *testing.T) {
+	on := true
+	stdin := &input.StdinData{
+		Model:    &input.Model{DisplayName: "Opus 4.7 (1M context)"},
+		Effort:   &input.EffortInfo{Level: "xhigh"},
+		FastMode: &on,
+	}
+	g := &ModelGroup{}
+
+	if out := g.Render(&RenderContext{Stdin: stdin}); out == nil || out.Primary != "Opus 4.7 (1M | xhigh | fast)" {
+		t.Errorf("fast mode on: got %+v, want the tag inside the parens exactly once", out)
+	}
+	off := &RenderContext{Stdin: stdin, Disabled: map[string]bool{"model.fast_mode": true}}
+	if out := g.Render(off); out == nil || out.Primary != "Opus 4.7 (1M | xhigh)" {
+		t.Errorf("model.fast_mode disabled: got %+v, want no fast tag", out)
 	}
 }
 

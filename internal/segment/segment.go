@@ -3,9 +3,11 @@ package segment
 import (
 	"strings"
 
+	"github.com/ming-claude/ccsl/internal/autocompact"
 	gitpkg "github.com/ming-claude/ccsl/internal/git"
 	"github.com/ming-claude/ccsl/internal/input"
 	"github.com/ming-claude/ccsl/internal/npm"
+	"github.com/ming-claude/ccsl/internal/ratelimit"
 	"github.com/ming-claude/ccsl/internal/transcript"
 )
 
@@ -38,6 +40,16 @@ type RenderContext struct {
 	Transcript *transcript.TranscriptData
 	Git        *gitpkg.GitData
 	NpmVersion *npm.VersionInfo
+
+	// AutoCompact is the auto-compact window in force when it caps the
+	// session below the model's window; nil when none applies, and the
+	// payload's model window then stands.
+	AutoCompact *autocompact.Window
+
+	// RateLimitMemory is the last resets_at seen per rate-limit window
+	// across runs, nil when unavailable. It tells a window that just reset
+	// from one the account does not have.
+	RateLimitMemory *ratelimit.Memory
 
 	MemoryPct string // from vm_stat
 
@@ -89,16 +101,26 @@ type Group interface {
 // a subprocess, a file read or a network round trip on a path that runs on
 // every assistant message, so the fetch stage starts only the ones the
 // configured layout actually reaches.
+//
+// The values are bit flags, so a child that reads two sources declares both:
+// NeedTranscript | NeedRateLimitMemory.
 type DataNeed uint8
 
+// NeedNone is the zero value: a segment that reads only the payload.
+const NeedNone DataNeed = 0
+
 const (
-	// NeedNone is the zero value: a segment that reads only the payload.
-	NeedNone DataNeed = iota
-	NeedGit
+	NeedGit DataNeed = 1 << iota
 	NeedTranscript
 	NeedNpm
 	NeedMemory
 	NeedSubagents
+	// NeedAutoCompact resolves the auto-compact window from the environment,
+	// up to three settings files and Claude Code's global config.
+	NeedAutoCompact
+	// NeedRateLimitMemory reads, and on change rewrites, the remembered
+	// rate-limit resets in ccsl's cache.
+	NeedRateLimitMemory
 )
 
 // Child binds a leaf segment to the key that disables it and to the way its
@@ -107,9 +129,10 @@ type Child struct {
 	// Key is the child half of the "group.child" disable key.
 	Key string
 	Seg Segment
-	// Need is the external data this child reads, if any. Declaring it here
-	// rather than in the fetch stage keeps the dependency next to the segment
-	// that has it, so disabling the child also skips the fetch.
+	// Need is the external data this child reads, if any, as a set of
+	// DataNeed flags. Declaring it here rather than in the fetch stage keeps
+	// the dependency next to the segment that has it, so disabling the child
+	// also skips the fetch.
 	Need DataNeed
 	// Prefix and Suffix decorate this child's text — "+" before a line count,
 	// an arrow after a token count.
@@ -242,8 +265,9 @@ func (r *Registry) Names() []string {
 }
 
 // Needs returns the external data sources the configured layout will actually
-// read, so the fetch stage can skip the rest. A group that is not on any line,
-// or a child that is switched off, contributes nothing.
+// read, keyed by single DataNeed flag, so the fetch stage can skip the rest. A
+// group that is not on any line, or a child that is switched off, contributes
+// nothing.
 func (r *Registry) Needs(lines [][]string, disabled map[string]bool) map[DataNeed]bool {
 	needs := make(map[DataNeed]bool)
 	for _, line := range lines {
@@ -259,7 +283,11 @@ func (r *Registry) Needs(lines [][]string, disabled map[string]bool) map[DataNee
 				if c.Need == NeedNone || disabled[name+"."+c.Key] {
 					continue
 				}
-				needs[c.Need] = true
+				for flag := DataNeed(1); flag != 0; flag <<= 1 {
+					if c.Need&flag != 0 {
+						needs[flag] = true
+					}
+				}
 			}
 		}
 	}

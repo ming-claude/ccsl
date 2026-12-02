@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	gojson "github.com/goccy/go-json"
+
+	"github.com/ming-claude/ccsl/internal/claudedir"
 	"github.com/ming-claude/ccsl/internal/fsatomic"
 	"github.com/ming-claude/ccsl/presets"
 	"github.com/ming-claude/ccsl/themes"
@@ -125,13 +127,10 @@ func LoadPreset(name string) (*PresetConfig, error) {
 	return &pc, nil
 }
 
-// configDir returns the path to the CCSL config directory (~/.claude/ccsl).
+// configDir returns the path to the CCSL config directory
+// ($CLAUDE_CONFIG_DIR/ccsl, default ~/.claude/ccsl).
 func configDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("get home dir: %w", err)
-	}
-	return filepath.Join(home, ".claude", configDirName), nil
+	return claudedir.Path(configDirName)
 }
 
 // configPath returns the full path to the user config file.
@@ -143,7 +142,7 @@ func configPath() (string, error) {
 	return filepath.Join(dir, configFileName), nil
 }
 
-// loadUserConfig reads ~/.claude/ccsl/config.json.
+// loadUserConfig reads <claude dir>/ccsl/config.json.
 //
 // It never fails the caller. A missing file is the normal first-run state, and
 // a hand-edited file that no longer parses must not take the status line down
@@ -153,7 +152,7 @@ func configPath() (string, error) {
 func loadUserConfig() (*UserConfig, string) {
 	path, err := configPath()
 	if err != nil {
-		return nil, "no home directory: " + err.Error()
+		return nil, "no config directory: " + err.Error()
 	}
 
 	data, err := os.ReadFile(path)
@@ -325,7 +324,7 @@ func (c *Config) ColorFor(group string) SegmentColor {
 	return fallbackColor
 }
 
-// Save writes the UserConfig to ~/.claude/ccsl/config.json.
+// Save writes the UserConfig to <claude dir>/ccsl/config.json.
 func Save(uc *UserConfig) error {
 	data, err := gojson.MarshalIndent(uc, "", "  ")
 	if err != nil {

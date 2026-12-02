@@ -22,7 +22,10 @@ func (s *CompactHeadroomSegment) Render(ctx *RenderContext) *SegmentOutput {
 	}
 	cw := ctx.Stdin.ContextWindow
 	used, ok := cw.InputTokens()
-	if !ok || cw.ContextWindowSize <= 0 {
+	// Compaction fires relative to the effective window, which an
+	// auto-compact window may hold below the model's.
+	window := effectiveWindow(cw.ContextWindowSize, ctx.AutoCompact)
+	if !ok || window <= 0 {
 		return nil
 	}
 
@@ -30,7 +33,7 @@ func (s *CompactHeadroomSegment) Render(ctx *RenderContext) *SegmentOutput {
 	if reserve == 0 {
 		reserve = defaultCompactReserveTokens
 	}
-	threshold := cw.ContextWindowSize - reserve
+	threshold := window - reserve
 	if threshold <= 0 {
 		// A reserve wider than the window leaves nothing to count down to.
 		return nil

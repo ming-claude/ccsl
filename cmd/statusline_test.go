@@ -50,6 +50,7 @@ func driveStatusline(t *testing.T, o statuslineOpts) statuslineRun {
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
 	columns := o.columns
 	if columns == 0 {

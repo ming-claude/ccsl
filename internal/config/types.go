@@ -16,7 +16,7 @@ type UserConfig struct {
 	Lines [][]string `json:"lines,omitempty"`
 	Debug bool       `json:"debug,omitempty"`
 	// Snapshot enables mirroring the raw Claude Code statusline payload to
-	// ~/.claude/statusline-snapshot.json for external tools. Off by default.
+	// <claude dir>/statusline-snapshot.json for external tools. Off by default.
 	Snapshot bool `json:"snapshot,omitempty"`
 }
 

@@ -52,7 +52,7 @@ type TranscriptData struct {
 	// summing; when absent, the payload's cost object is the fallback.
 	Cost *CostState `json:"cost,omitempty"`
 
-	// Tasks is the session's task list, read from ~/.claude/tasks/<session id>
+	// Tasks is the session's task list, read from <claude dir>/tasks/<session id>
 	// rather than replayed from TaskCreate/TaskUpdate tool calls.
 	Tasks     []Task `json:"tasks"`
 	TasksDone int    `json:"tasks_done"`

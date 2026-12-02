@@ -55,7 +55,7 @@ func (m *menuView) refresh(cfg *config.Config) {
 		{label: "Select Theme", desc: "Switch color theme", badge: cfg.Theme},
 		{label: "Segments", desc: "Toggle groups and segments", badge: disabledBadge},
 		{label: "Debug Logging", desc: "Write diagnostic data to debug.jsonl", badge: debugBadge},
-		{label: "Install to Claude", desc: "Set up ~/.claude/settings.json", badge: installBadge},
+		{label: "Install to Claude", desc: "Set up Claude Code settings.json", badge: installBadge},
 	}
 }
 

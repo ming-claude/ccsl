@@ -2,12 +2,11 @@ package config
 
 import (
 	"os"
-	"path/filepath"
 
 	gojson "github.com/goccy/go-json"
 )
 
-// HostSettings holds the parts of Claude Code's own ~/.claude/settings.json
+// HostSettings holds the parts of Claude Code's own settings.json
 // that change how we render. It is read once per invocation and passed along,
 // rather than opened separately by each consumer.
 type HostSettings struct {
@@ -29,16 +28,17 @@ type HostSettings struct {
 // DefaultChannel is what an unconfigured Claude Code follows.
 const DefaultChannel = "latest"
 
-// ReadHostSettings reads ~/.claude/settings.json. Every field falls back to
-// its default: this file belongs to Claude Code, and we must not fail because
-// it holds something we did not expect.
-func ReadHostSettings(home string) HostSettings {
+// ReadHostSettings reads Claude Code's user settings.json at settingsPath
+// (claudedir.SettingsPath). Every field falls back to its default: this file
+// belongs to Claude Code, and we must not fail because it holds something we
+// did not expect. An empty path yields the defaults.
+func ReadHostSettings(settingsPath string) HostSettings {
 	hs := HostSettings{Channel: DefaultChannel}
-	if home == "" {
+	if settingsPath == "" {
 		return hs
 	}
 
-	data, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	data, err := os.ReadFile(settingsPath)
 	if err != nil {
 		return hs
 	}

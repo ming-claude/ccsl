@@ -51,3 +51,30 @@ func TestRegistryAll(t *testing.T) {
 		t.Fatalf("expected second segment 'beta', got %q", all[1].Name())
 	}
 }
+
+// Needs drives which fetches run, so it must split a child's combined flags
+// into single sources and drop whatever the layout switches off.
+func TestRegistryNeeds(t *testing.T) {
+	r := DefaultRegistry()
+
+	got := r.Needs([][]string{{"usage_5hour"}}, nil)
+	for _, want := range []DataNeed{NeedTranscript, NeedRateLimitMemory} {
+		if !got[want] {
+			t.Errorf("usage_5hour: need %d missing from %v", want, got)
+		}
+	}
+	if got[NeedGit] || got[NeedAutoCompact] {
+		t.Errorf("usage_5hour: unexpected needs in %v", got)
+	}
+
+	got = r.Needs([][]string{{"context", "cache"}}, map[string]bool{
+		"context.bar": true, "context.pct": true, "context.length": true, "context.compact_headroom": true,
+	})
+	if len(got) != 0 {
+		t.Errorf("every context child off and cache reads only the payload: got %v, want none", got)
+	}
+
+	if got := r.Needs([][]string{{"context"}}, map[string]bool{"context": true}); len(got) != 0 {
+		t.Errorf("disabled group: got %v, want none", got)
+	}
+}

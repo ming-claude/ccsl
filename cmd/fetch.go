@@ -3,14 +3,16 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"sync"
 	"time"
 
+	"github.com/ming-claude/ccsl/internal/autocompact"
+	"github.com/ming-claude/ccsl/internal/claudedir"
 	"github.com/ming-claude/ccsl/internal/config"
 	gitpkg "github.com/ming-claude/ccsl/internal/git"
 	"github.com/ming-claude/ccsl/internal/input"
 	"github.com/ming-claude/ccsl/internal/npm"
+	"github.com/ming-claude/ccsl/internal/ratelimit"
 	"github.com/ming-claude/ccsl/internal/segment"
 	"github.com/ming-claude/ccsl/internal/transcript"
 )
@@ -24,6 +26,12 @@ type fetchData struct {
 	Npm        *npm.VersionInfo
 	MemoryPct  string
 	Subagents  transcript.SubagentStats
+
+	// AutoCompact is the auto-compact window capping the session, nil when
+	// the model's own window stands. RateLimits is the remembered resets_at
+	// per rate-limit window.
+	AutoCompact *autocompact.Window
+	RateLimits  *ratelimit.Memory
 
 	// Timings and Failures explain the result: which sources were consulted,
 	// how long each took, and why a value is missing. A segment that renders
@@ -80,7 +88,6 @@ func fetch(
 	ctx context.Context,
 	stdin *input.StdinData,
 	needs map[segment.DataNeed]bool,
-	home string,
 	host config.HostSettings,
 ) fetchData {
 	c := newCollector()
@@ -138,12 +145,34 @@ func fetch(
 
 	if needs[segment.NeedNpm] && stdin.Version != "" {
 		run("npm", func() error {
-			client := &npm.VersionClient{
-				CacheDir: filepath.Join(home, ".claude", "ccsl", "cache"),
+			cacheDir, err := claudedir.Path("ccsl", "cache")
+			if err != nil {
+				return err
 			}
+			client := &npm.VersionClient{CacheDir: cacheDir}
 			info, err := client.Check(ctx, stdin.Version, host.Channel)
 			c.with(func(d *fetchData) { d.Npm = info })
 			return err
+		})
+	}
+
+	if needs[segment.NeedAutoCompact] {
+		run("auto_compact", func() error {
+			win := autocompact.Resolve(autoCompactInput(stdin))
+			c.with(func(d *fetchData) { d.AutoCompact = win })
+			return nil
+		})
+	}
+
+	if needs[segment.NeedRateLimitMemory] {
+		run("rate_limits", func() error {
+			path, err := claudedir.Path("ccsl", "cache", ratelimit.FileName)
+			if err != nil {
+				return err
+			}
+			m := ratelimit.Observe(path, stdin.RateLimits, time.Now())
+			c.with(func(d *fetchData) { d.RateLimits = &m })
+			return nil
 		})
 	}
 
@@ -171,4 +200,49 @@ func fetch(
 	}
 
 	return c.snapshot()
+}
+
+// autoCompactInput gathers what autocompact.Resolve reads from the payload,
+// plus the settings files of the session's project and Claude Code's global
+// config, where the "auto" window's feature flag is cached.
+func autoCompactInput(stdin *input.StdinData) autocompact.Input {
+	var in autocompact.Input
+	if stdin.Model != nil {
+		in.Model = stdin.Model.ID
+	}
+	if cw := stdin.ContextWindow; cw != nil {
+		in.ModelWindow = cw.ContextWindowSize
+		// current_usage is null before the first response and after /compact;
+		// total_input_tokens then still carries the last request's input side.
+		if n, ok := cw.InputTokens(); ok {
+			in.ContextTokens = n
+		} else {
+			in.ContextTokens = cw.TotalInputTokens
+		}
+	}
+	projectDir := stdin.Dir()
+	if stdin.Workspace != nil && stdin.Workspace.ProjectDir != "" {
+		projectDir = stdin.Workspace.ProjectDir
+	}
+	in.SettingsPaths = autocompact.SettingsPaths(projectDir)
+	in.GlobalConfigPath, _ = claudedir.GlobalConfigPath()
+	return in
+}
+
+// renderContext assembles the segments' view of this run: the payload, what
+// the fetch stage produced, and the resolved configuration.
+func (d fetchData) renderContext(stdin *input.StdinData, cfg *config.Config, style segment.StyleMode, termWidth int) *segment.RenderContext {
+	return &segment.RenderContext{
+		Stdin:           stdin,
+		Transcript:      d.Transcript,
+		Git:             d.Git,
+		NpmVersion:      d.Npm,
+		AutoCompact:     d.AutoCompact,
+		RateLimitMemory: d.RateLimits,
+		MemoryPct:       d.MemoryPct,
+		Subagents:       d.Subagents,
+		Style:           style,
+		Disabled:        cfg.Disabled,
+		TermWidth:       termWidth,
+	}
 }

@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	gojson "github.com/goccy/go-json"
+
+	"github.com/ming-claude/ccsl/internal/claudedir"
 )
 
 // maxTaskFiles bounds the work a runaway task list can impose on a render.
@@ -23,7 +25,7 @@ type rawTask struct {
 	Status     string `json:"status"`
 }
 
-// ReadTasks loads the session's task list from ~/.claude/tasks/<session id>,
+// ReadTasks loads the session's task list from <claude dir>/tasks/<session id>,
 // where Claude Code keeps one JSON file per task. The list is the live state of
 // TaskCreate/TaskUpdate; replaying those tool calls out of the transcript would
 // reconstruct the same thing from a worse source.
@@ -34,11 +36,10 @@ func ReadTasks(sessionID string) []Task {
 	if sessionID == "" {
 		return nil
 	}
-	home, err := os.UserHomeDir()
+	dir, err := claudedir.Path("tasks", sessionID)
 	if err != nil {
 		return nil
 	}
-	dir := filepath.Join(home, ".claude", "tasks", sessionID)
 
 	names, err := os.ReadDir(dir)
 	if err != nil {

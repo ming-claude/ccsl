@@ -13,6 +13,7 @@ func writeTasks(t *testing.T, sessionID string, files map[string]string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
 	dir := filepath.Join(home, ".claude", "tasks", sessionID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -52,6 +53,7 @@ func TestReadTasks(t *testing.T) {
 
 func TestReadTasksMissing(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
 	if got := ReadTasks("f0e1d2c3-4b5a-6978-8899-aabbccddeeff"); got != nil {
 		t.Errorf("ReadTasks() = %+v, want nil", got)
@@ -95,5 +97,25 @@ func TestReadTasksIgnoresDamagedFiles(t *testing.T) {
 	got := ReadTasks(session)
 	if len(got) != 1 || got[0].Subject != "kept" {
 		t.Errorf("ReadTasks() = %+v, want only the intact task", got)
+	}
+}
+
+func TestReadTasksHonorsClaudeConfigDir(t *testing.T) {
+	const session = "f0e1d2c3-4b5a-6978-8899-aabbccddeeff"
+	t.Setenv("HOME", t.TempDir())
+	custom := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", custom)
+
+	dir := filepath.Join(custom, "tasks", session)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "1.json"), []byte(`{"id":"1","subject":"relocated","status":"pending"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := ReadTasks(session)
+	if len(got) != 1 || got[0].Subject != "relocated" {
+		t.Errorf("ReadTasks() = %+v, want the task under CLAUDE_CONFIG_DIR", got)
 	}
 }

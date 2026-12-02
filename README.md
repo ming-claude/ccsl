@@ -12,7 +12,7 @@ A custom status line for [Claude Code](https://docs.anthropic.com/en/docs/claude
 
 ## Features
 
-- **16 segment groups** — model, git, context window, tokens, cost, API usage, weekly stats, version, session, speed, diff, activity, live, cwd, clock, environment
+- **19 segment groups** — model, git, pull request, repo, context window, tokens, prompt cache, cost, API usage, weekly stats, version, session, speed, diff, activity, live, cwd, clock, environment
 - **8 color themes** — Catppuccin, Cyberpunk, Dracula, Gruvbox, High Contrast, Monochrome, Nord, Solarized Light (with block variants)
 - **4 presets** — minimal, standard, full, dev
 - **TUI config editor** — run `ccsl` interactively to configure themes, presets, and segments
@@ -95,6 +95,10 @@ The config editor lets you:
 - Enable/disable individual segments
 
 Config is saved to `~/.claude/ccsl/config.json`.
+
+ccsl follows Claude Code's `CLAUDE_CONFIG_DIR`: when it is set, `settings.json`, the `ccsl/` directory (config, cache, debug log) and `statusline-snapshot.json` all live under that directory instead of `~/.claude`. Set it in the environment Claude Code starts from — the statusline inherits it — and in the shell where you run the `ccsl` config editor.
+
+The context segments measure usage against the auto-compact window when one caps the model's: `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, or `autoCompactWindow` / `modelSettings.<model>.autoCompactWindow` in the user, project or local `settings.json` (same precedence as Claude Code). With `autoCompactWindow: 500000` on a 1M model the segment reads `23% 116k/500k` rather than `12% 116k/1M`. Claude Code compacts about 33k tokens before the window (20k output reserve + 13k buffer). Unset or `"auto"` follows Claude Code 2.1.334+: on 1M-context models it lowers the window to a server-tuned size (currently 400k) that it caches in `.claude.json` (`~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json`) rather than writing to settings; ccsl reads it from there. A session whose context already outgrew that size keeps the full window, as in Claude Code. `/autocompact 1m` opts out.
 
 ## Themes
 

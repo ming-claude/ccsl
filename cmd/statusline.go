@@ -3,10 +3,10 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
+	"github.com/ming-claude/ccsl/internal/claudedir"
 	"github.com/ming-claude/ccsl/internal/config"
 	"github.com/ming-claude/ccsl/internal/debug"
 	"github.com/ming-claude/ccsl/internal/input"
@@ -54,15 +54,15 @@ func RunStatusline() {
 	debug.SetEnabled(cfg.Debug)
 	rec.Input(raw, cfg)
 
-	home, _ := os.UserHomeDir()
-	host := config.ReadHostSettings(home)
+	settingsPath, _ := claudedir.SettingsPath()
+	host := config.ReadHostSettings(settingsPath)
 
 	registry := segment.DefaultRegistry()
 	needs := registry.Needs(cfg.Lines, cfg.Disabled)
 
 	ctx, cancel := context.WithTimeout(context.Background(), fetchBudget)
 	defer cancel()
-	data := fetch(ctx, stdin, needs, home, host)
+	data := fetch(ctx, stdin, needs, host)
 
 	styleMode := segment.StyleMode(cfg.Style)
 	sep := cfg.Separator
@@ -73,17 +73,7 @@ func RunStatusline() {
 	termWidth := render.TerminalWidth(0, defaultTermWidth)
 	contentWidth := render.ContentWidth(termWidth, host.Padding)
 
-	renderCtx := &segment.RenderContext{
-		Stdin:      stdin,
-		Transcript: data.Transcript,
-		Git:        data.Git,
-		NpmVersion: data.Npm,
-		MemoryPct:  data.MemoryPct,
-		Subagents:  data.Subagents,
-		Style:      styleMode,
-		Disabled:   cfg.Disabled,
-		TermWidth:  termWidth,
-	}
+	renderCtx := data.renderContext(stdin, cfg, styleMode, termWidth)
 
 	elements := pipeline.BuildElements(cfg.Lines, registry, renderCtx, cfg, styleMode)
 	lines, diagram := render.RenderAllLines(elements, sep, contentWidth)
@@ -96,6 +86,8 @@ func RunStatusline() {
 		Failures:     data.Failures,
 		Git:          data.Git,
 		Npm:          data.Npm,
+		AutoCompact:  data.AutoCompact,
+		RateLimits:   data.RateLimits,
 		MemoryPct:    data.MemoryPct,
 		Subagents:    data.Subagents,
 		Transcript:   data.Transcript,

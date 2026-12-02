@@ -34,6 +34,7 @@ func testdataPath(name string) string {
 func parseFixture(t *testing.T, name string) *TranscriptData {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
 	data, err := Parse(testdataPath(name))
 	if err != nil {
@@ -125,6 +126,7 @@ func TestEveryLineParses(t *testing.T) {
 func TestModelFallbackReadsEveryIteration(t *testing.T) {
 	path := filterLines(t, "session.jsonl", "msg_011CeRDNHrz7uUpYxEeweNqN")
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
 	data, err := Parse(path)
 	if err != nil {
@@ -367,6 +369,7 @@ func TestOversizeAndDamagedLinesCostOnlyThemselves(t *testing.T) {
 	}
 
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	got, err := Parse(path)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -395,6 +398,7 @@ func TestLongLineIsParsed(t *testing.T) {
 	}
 
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	data, err := Parse(path)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -426,6 +430,7 @@ func TestParseEmptyFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
 	data, err := Parse(path)
 	if err != nil {

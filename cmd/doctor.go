@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ming-claude/ccsl/internal/claudedir"
 	"github.com/ming-claude/ccsl/internal/config"
 	"github.com/ming-claude/ccsl/internal/input"
 	"github.com/ming-claude/ccsl/internal/pipeline"
@@ -63,9 +64,9 @@ func runDoctor(out io.Writer, read readPayload) {
 		r.printf("payload:  session %s, Claude Code %s\n", short(stdin.SessionID), or(stdin.Version, "unknown"))
 	}
 
-	home, _ := os.UserHomeDir()
-	host := config.ReadHostSettings(home)
-	reportHost(r, host)
+	settingsPath, _ := claudedir.SettingsPath()
+	host := config.ReadHostSettings(settingsPath)
+	reportHost(r, settingsPath, host)
 
 	cfg := config.Load()
 	reportConfig(r, cfg)
@@ -84,8 +85,8 @@ func runDoctor(out io.Writer, read readPayload) {
 	reportRender(r, stdin, cfg, host, termWidth, contentWidth)
 }
 
-func reportHost(r *report, host config.HostSettings) {
-	r.printf("\nsettings: ~/.claude/settings.json\n")
+func reportHost(r *report, settingsPath string, host config.HostSettings) {
+	r.printf("\nsettings: %s\n", or(settingsPath, "unresolvable — no home directory"))
 	r.printf("          update channel  %s\n", host.Channel)
 	r.printf("          statusLine.padding  %d\n", host.Padding)
 	if host.RefreshInterval > 0 {
@@ -120,10 +121,9 @@ func reportRender(r *report, stdin *input.StdinData, cfg *config.Config, host co
 
 	ctx, cancel := context.WithTimeout(context.Background(), fetchBudget)
 	defer cancel()
-	home, _ := os.UserHomeDir()
 
 	start := time.Now()
-	data := fetch(ctx, stdin, needs, home, host)
+	data := fetch(ctx, stdin, needs, host)
 	fetchMs := time.Since(start).Milliseconds()
 
 	r.printf("\nfetch:    %dms total\n", fetchMs)
@@ -137,27 +137,24 @@ func reportRender(r *report, stdin *input.StdinData, cfg *config.Config, host co
 	sort.Strings(names)
 	for _, n := range names {
 		if reason, bad := data.Failures[n]; bad {
-			r.printf("          %-10s %4dms  FAILED: %s\n", n, data.Timings[n], reason)
+			r.printf("          %-12s %4dms  FAILED: %s\n", n, data.Timings[n], reason)
 		} else {
-			r.printf("          %-10s %4dms\n", n, data.Timings[n])
+			r.printf("          %-12s %4dms\n", n, data.Timings[n])
 		}
 	}
 	if reason, bad := data.Failures["fetch"]; bad {
 		r.printf("          ! %s (budget %s)\n", reason, fetchBudget)
 	}
+	if _, asked := data.Timings["auto_compact"]; asked {
+		if w := data.AutoCompact; w != nil {
+			r.printf("          context measured against the auto-compact window: %d tokens (%s)\n", w.Tokens, w.Source)
+		} else {
+			r.line("          no auto-compact window below the model's: context uses the payload's window")
+		}
+	}
 
 	styleMode := segment.StyleMode(cfg.Style)
-	renderCtx := &segment.RenderContext{
-		Stdin:      stdin,
-		Transcript: data.Transcript,
-		Git:        data.Git,
-		NpmVersion: data.Npm,
-		MemoryPct:  data.MemoryPct,
-		Subagents:  data.Subagents,
-		Style:      styleMode,
-		Disabled:   cfg.Disabled,
-		TermWidth:  termWidth,
-	}
+	renderCtx := data.renderContext(stdin, cfg, styleMode, termWidth)
 
 	r.line("\ngroups:")
 	for i, line := range cfg.Lines {

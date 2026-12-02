@@ -18,6 +18,9 @@
     "tokens": {
       "bg": "#0a0a0a"
     },
+    "cache": {
+      "bg": "#0a0a0a"
+    },
     "cost": {
       "bg": "#0a0a0a"
     },

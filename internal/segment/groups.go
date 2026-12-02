@@ -67,10 +67,10 @@ func (g *ContextGroup) DefaultPriority() int           { return 7 }
 
 func (g *ContextGroup) Children() []Child {
 	return []Child{
-		{Key: "bar", Seg: &ContextBarSegment{}},
-		{Key: "pct", Seg: &ContextPctSegment{}},
-		{Key: "length", Seg: &ContextLengthSegment{}},
-		{Key: "compact_headroom", Seg: &CompactHeadroomSegment{}, Prefix: "⇣"},
+		{Key: "bar", Seg: &ContextBarSegment{}, Need: NeedAutoCompact},
+		{Key: "pct", Seg: &ContextPctSegment{}, Need: NeedAutoCompact},
+		{Key: "length", Seg: &ContextLengthSegment{}, Need: NeedAutoCompact},
+		{Key: "compact_headroom", Seg: &CompactHeadroomSegment{}, Prefix: "⇣", Need: NeedAutoCompact},
 	}
 }
 
@@ -101,6 +101,26 @@ func (g *TokensGroup) Render(ctx *RenderContext) *SegmentOutput {
 	return JoinChildren(ctx, g.Name(), g.Children())
 }
 
+// CacheGroup shows the prompt cache's health: how long the cached prefix stays
+// warm (or what going cold will cost) and the session's hit ratio, e.g.
+// "52m 72% hit" or "cold ↻50k 72% hit". Claude Code reports it in the payload,
+// so it costs no fetch; it is absent until the first response.
+type CacheGroup struct{}
+
+func (g *CacheGroup) Name() string                   { return "cache" }
+func (g *CacheGroup) DefaultTitle() string           { return "" }
+func (g *CacheGroup) DefaultIcon(m StyleMode) string { return resolveIcon("cache", m) }
+func (g *CacheGroup) DefaultPriority() int           { return 5 }
+func (g *CacheGroup) Children() []Child {
+	return []Child{
+		{Key: "ttl", Seg: &CacheTTLSegment{}},
+		{Key: "hit", Seg: &CacheHitSegment{}},
+	}
+}
+func (g *CacheGroup) Render(ctx *RenderContext) *SegmentOutput {
+	return JoinChildren(ctx, g.Name(), g.Children())
+}
+
 // CostGroup shows the session's estimated spend.
 type CostGroup struct{}
 
@@ -124,7 +144,7 @@ func (g *UsageGroup) DefaultIcon(m StyleMode) string { return resolveIcon("usage
 func (g *UsageGroup) DefaultPriority() int           { return 7 }
 func (g *UsageGroup) Children() []Child {
 	return []Child{
-		{Key: "session_usage", Seg: &SessionUsageSegment{}, Need: NeedTranscript},
+		{Key: "session_usage", Seg: &SessionUsageSegment{}, Need: NeedTranscript | NeedRateLimitMemory},
 		{Key: "limit_projection", Seg: &RateLimitProjectionSegment{}},
 	}
 }
@@ -141,7 +161,7 @@ func (g *WeeklyGroup) DefaultIcon(m StyleMode) string { return resolveIcon("usag
 func (g *WeeklyGroup) DefaultPriority() int           { return 7 }
 func (g *WeeklyGroup) Children() []Child {
 	return []Child{
-		{Key: "weekly_usage", Seg: &WeeklyUsageSegment{}},
+		{Key: "weekly_usage", Seg: &WeeklyUsageSegment{}, Need: NeedTranscript | NeedRateLimitMemory},
 		{Key: "limit_projection", Seg: &RateLimitProjectionSegment{Weekly: true}},
 	}
 }
@@ -193,9 +213,9 @@ func (g *SpeedGroup) DefaultPriority() int           { return 4 }
 
 func (g *SpeedGroup) Children() []Child {
 	return []Child{
-		{Key: "input", Seg: &InputSpeedSegment{}},
-		{Key: "output", Seg: &OutputSpeedSegment{}},
-		{Key: "total", Seg: &TotalSpeedSegment{}},
+		{Key: "input", Seg: &InputSpeedSegment{}, Need: NeedTranscript},
+		{Key: "output", Seg: &OutputSpeedSegment{}, Need: NeedTranscript},
+		{Key: "total", Seg: &TotalSpeedSegment{}, Need: NeedTranscript},
 	}
 }
 

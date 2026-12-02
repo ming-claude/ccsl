@@ -1,6 +1,6 @@
 {
   "lines": [
-    ["model", "context", "tokens", "cost"],
+    ["model", "context", "tokens", "cache", "cost"],
     ["usage_5hour", "usage_weekly"],
     ["repo", "git", "pr", "diff"],
     ["activity"],

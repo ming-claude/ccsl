@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/ming-claude/ccsl/internal/input"
+	"github.com/ming-claude/ccsl/internal/ratelimit"
+	"github.com/ming-claude/ccsl/internal/render"
 	"github.com/ming-claude/ccsl/internal/transcript"
 )
 
@@ -207,7 +209,7 @@ func TestProjectRateLimit(t *testing.T) {
 			// Half the 5h window gone, 40% burned -> 80% by close.
 			name:   "half a five-hour window",
 			rl:     resetsIn(40, 2*time.Hour+30*time.Minute),
-			window: fiveHourWindow,
+			window: ratelimit.FiveHourLength,
 			wantOK: true,
 			want:   80,
 		},
@@ -215,14 +217,14 @@ func TestProjectRateLimit(t *testing.T) {
 			// A fifth of the 7d window gone, 30% burned -> capped at 100%.
 			name:   "seven-day window clamps at the cap",
 			rl:     resetsIn(30, 5*24*time.Hour+14*time.Hour+24*time.Minute),
-			window: sevenDayWindow,
+			window: ratelimit.SevenDayLength,
 			wantOK: true,
 			want:   100,
 		},
 		{
 			name:   "quarter of a five-hour window",
 			rl:     resetsIn(10, 3*time.Hour+45*time.Minute),
-			window: fiveHourWindow,
+			window: ratelimit.FiveHourLength,
 			wantOK: true,
 			want:   40,
 		},
@@ -230,13 +232,13 @@ func TestProjectRateLimit(t *testing.T) {
 			// Too early for the burn rate to mean anything.
 			name:   "barely into the window",
 			rl:     resetsIn(2, 4*time.Hour+55*time.Minute),
-			window: fiveHourWindow,
+			window: ratelimit.FiveHourLength,
 			wantOK: false,
 		},
 		{
 			name:   "window already closed",
 			rl:     resetsIn(90, -time.Minute),
-			window: fiveHourWindow,
+			window: ratelimit.FiveHourLength,
 			wantOK: false,
 		},
 	}
@@ -292,5 +294,94 @@ func TestRateLimitProjectionSegment(t *testing.T) {
 	}
 	if out := (&RateLimitProjectionSegment{}).Render(&RenderContext{}); out != nil {
 		t.Errorf("nil stdin: expected nil, got %+v", out)
+	}
+}
+
+// Ultra plans carry no 5-hour window: rate_limits arrives with seven_day only.
+// The 5h segment must disappear, while the weekly segment keeps rendering.
+func TestUsage_UltraNoFiveHourWindow(t *testing.T) {
+	ctx := &RenderContext{
+		Stdin: &input.StdinData{
+			RateLimits: &input.RateLimits{
+				SevenDay: &input.RateLimit{
+					UsedPercentage: 12.5,
+					ResetsAt:       time.Now().Add(48 * time.Hour).Unix(),
+				},
+			},
+		},
+	}
+
+	if out := (&SessionUsageSegment{}).Render(ctx); out != nil {
+		t.Errorf("5h segment = %q, want hidden (nil)", out.Primary)
+	}
+	if out := (&UsageGroup{}).Render(ctx); out != nil {
+		t.Errorf("usage_5hour group = %q, want hidden (nil)", out.Primary)
+	}
+
+	weekly := (&WeeklyUsageSegment{}).Render(ctx)
+	if weekly == nil || !strings.Contains(weekly.Primary, "12%") {
+		t.Errorf("weekly segment = %+v, want a rendered 12%% bar", weekly)
+	}
+}
+
+// API-key / Bedrock / Vertex sessions never receive rate_limits, and nothing
+// waits for them: the segments stay hidden.
+func TestUsage_NoRateLimitsAfterResponse_Hidden(t *testing.T) {
+	ctx := &RenderContext{
+		Stdin:      &input.StdinData{},
+		Transcript: &transcript.TranscriptData{LastResponseTime: time.Now().Add(-time.Minute)},
+	}
+	for name, seg := range map[string]Segment{
+		"session": &SessionUsageSegment{},
+		"weekly":  &WeeklyUsageSegment{},
+	} {
+		if out := seg.Render(ctx); out != nil {
+			t.Errorf("%s = %q, want hidden (nil)", name, out.Primary)
+		}
+	}
+}
+
+// Claude Code drops a window once its resets_at passes, so right after a Max
+// account's 5h reset the payload looks like Ultra's. The remembered reset
+// tells them apart.
+func TestUsage_MissingWindowUsesMemory(t *testing.T) {
+	now := time.Now()
+	weeklyOnly := func() *input.StdinData {
+		return &input.StdinData{RateLimits: &input.RateLimits{
+			SevenDay: &input.RateLimit{UsedPercentage: 3, ResetsAt: now.Add(96 * time.Hour).Unix()},
+		}}
+	}
+	tests := []struct {
+		name   string
+		stdin  *input.StdinData
+		memory *ratelimit.Memory
+		want   string // "" = hidden
+	}{
+		{"just reset shows a fresh window", weeklyOnly(),
+			&ratelimit.Memory{FiveHour: now.Add(-8 * time.Minute).Unix()}, render.ProgressBar(0, 10) + " 0%"},
+		{"never seen stays hidden (Ultra)", weeklyOnly(),
+			&ratelimit.Memory{}, ""},
+		{"reset longer than a window ago stays hidden", weeklyOnly(),
+			&ratelimit.Memory{FiveHour: now.Add(-6 * time.Hour).Unix()}, ""},
+		{"no memory available stays hidden", weeklyOnly(), nil, ""},
+		{"no rate_limits at all ignores memory", &input.StdinData{},
+			&ratelimit.Memory{FiveHour: now.Add(-8 * time.Minute).Unix()}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := &RenderContext{
+				Stdin:           tt.stdin,
+				Transcript:      &transcript.TranscriptData{LastResponseTime: now.Add(-time.Minute)},
+				RateLimitMemory: tt.memory,
+			}
+			out := (&SessionUsageSegment{}).Render(ctx)
+			var got string
+			if out != nil {
+				got = out.Primary
+			}
+			if got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

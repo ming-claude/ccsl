@@ -32,6 +32,7 @@ func payloadReader(json string) readPayload {
 // silent. It must therefore never be the thing that fails.
 func TestRunDoctor_NoPayload(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	var buf bytes.Buffer
 	runDoctor(&buf, func() (*input.StdinData, []byte, error) { return nil, nil, nil })
 
@@ -48,6 +49,7 @@ func TestRunDoctor_NoPayload(t *testing.T) {
 
 func TestRunDoctor_WithPayload(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("COLUMNS", "120")
 
 	var buf bytes.Buffer
@@ -79,6 +81,7 @@ func TestRunDoctor_WithPayload(t *testing.T) {
 // the doctor has to call it out rather than leave the user guessing.
 func TestRunDoctor_WarnsAboutRefreshInterval(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	var buf bytes.Buffer
 	runDoctor(&buf, func() (*input.StdinData, []byte, error) { return nil, nil, nil })
 
@@ -89,6 +92,7 @@ func TestRunDoctor_WarnsAboutRefreshInterval(t *testing.T) {
 
 func TestRunDoctor_MalformedPayload(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	var buf bytes.Buffer
 	runDoctor(&buf, payloadReader("this is not json"))
 
@@ -107,6 +111,7 @@ func TestRunDoctor_MalformedPayload(t *testing.T) {
 func TestRunDoctor_NamesUnknownGroups(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	writeUserConfig(t, home, `{"lines": [["model", "not-a-real-group"]]}`)
 
 	var buf bytes.Buffer

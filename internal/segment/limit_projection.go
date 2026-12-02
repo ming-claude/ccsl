@@ -5,12 +5,10 @@ import (
 	"time"
 
 	"github.com/ming-claude/ccsl/internal/input"
+	"github.com/ming-claude/ccsl/internal/ratelimit"
 )
 
 const (
-	fiveHourWindow = 5 * time.Hour
-	sevenDayWindow = 7 * 24 * time.Hour
-
 	// projectionMinElapsed is how much of the window must have passed before a
 	// linear extrapolation says anything. A minute into a five-hour window,
 	// one busy turn projects to the cap.
@@ -32,9 +30,9 @@ type RateLimitProjectionSegment struct {
 func (s *RateLimitProjectionSegment) Name() string { return "limit_projection" }
 
 func (s *RateLimitProjectionSegment) Render(ctx *RenderContext) *SegmentOutput {
-	pick, window := fiveHourLimit, fiveHourWindow
+	pick, window := fiveHourLimit, ratelimit.FiveHourLength
 	if s.Weekly {
-		pick, window = sevenDayLimit, sevenDayWindow
+		pick, window = sevenDayLimit, ratelimit.SevenDayLength
 	}
 
 	rl := rateLimitFor(ctx, pick)

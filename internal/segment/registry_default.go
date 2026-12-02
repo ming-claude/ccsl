@@ -12,6 +12,7 @@ func DefaultRegistry() *Registry {
 	r.Register(&RepoGroup{})
 	r.Register(&ContextGroup{})
 	r.Register(&TokensGroup{})
+	r.Register(&CacheGroup{})
 	r.Register(&CostGroup{})
 	r.Register(&UsageGroup{})
 	r.Register(&WeeklyGroup{})

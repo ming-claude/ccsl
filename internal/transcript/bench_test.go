@@ -35,6 +35,7 @@ func BenchmarkParse(b *testing.B) {
 	}
 
 	b.Setenv("HOME", b.TempDir())
+	b.Setenv("CLAUDE_CONFIG_DIR", "")
 	b.SetBytes(info.Size())
 	b.ReportAllocs()
 	b.ResetTimer()

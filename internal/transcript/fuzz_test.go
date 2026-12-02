@@ -27,6 +27,7 @@ func FuzzParse(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, in []byte) {
 		t.Setenv("HOME", t.TempDir())
+		t.Setenv("CLAUDE_CONFIG_DIR", "")
 		path := filepath.Join(t.TempDir(), "fuzz.jsonl")
 		if err := os.WriteFile(path, in, 0o600); err != nil {
 			t.Fatal(err)

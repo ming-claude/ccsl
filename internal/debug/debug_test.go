@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	gojson "github.com/goccy/go-json"
@@ -17,6 +18,7 @@ func useTempHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
 	logPath = filepath.Join(home, ".claude", "ccsl", "debug.jsonl")
 	pathOnce.Do(func() {})
@@ -215,12 +217,31 @@ func TestLogFile_Permissions(t *testing.T) {
 	}
 }
 
+// resolvePath runs the real path resolution afresh: pathOnce caches it per
+// process, so both are reset around the call.
+func resolvePath(t *testing.T) string {
+	t.Helper()
+	logPath, pathOnce = "", sync.Once{}
+	t.Cleanup(func() { logPath, pathOnce = "", sync.Once{} })
+	initPaths()
+	return logPath
+}
+
 func TestPaths_UnderHomeDir(t *testing.T) {
-	path := useTempHome(t)
-	if !strings.HasSuffix(path, filepath.Join(".claude", "ccsl", "debug.jsonl")) {
-		t.Errorf("log path %q is not under ~/.claude/ccsl", path)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+
+	if got, want := resolvePath(t), filepath.Join(home, ".claude", "ccsl", "debug.jsonl"); got != want {
+		t.Errorf("log path = %q, want %q", got, want)
 	}
-	if strings.HasPrefix(path, "/tmp/ccsl") || strings.Contains(path, "/var/folders/ccsl") {
-		t.Errorf("log path %q looks like a system temp location", path)
+}
+
+func TestPaths_HonorsClaudeConfigDir(t *testing.T) {
+	custom := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", custom)
+
+	if got, want := resolvePath(t), filepath.Join(custom, "ccsl", "debug.jsonl"); got != want {
+		t.Errorf("log path = %q, want %q", got, want)
 	}
 }
