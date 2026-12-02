@@ -48,3 +48,18 @@ func TestDir_HonorsClaudeConfigDir(t *testing.T) {
 		t.Errorf("Path = %q, want %q", p, want)
 	}
 }
+
+func TestGlobalConfigPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv(EnvVar, "")
+	if got, _ := GlobalConfigPath(); got != filepath.Join(home, ".claude.json") {
+		t.Errorf("default GlobalConfigPath = %q, want ~/.claude.json (not under ~/.claude)", got)
+	}
+
+	custom := t.TempDir()
+	t.Setenv(EnvVar, custom)
+	if got, _ := GlobalConfigPath(); got != filepath.Join(custom, ".claude.json") {
+		t.Errorf("GlobalConfigPath with %s = %q", EnvVar, got)
+	}
+}

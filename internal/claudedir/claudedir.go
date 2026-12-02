@@ -40,3 +40,17 @@ func Path(elem ...string) (string, error) {
 func SettingsPath() (string, error) {
 	return Path("settings.json")
 }
+
+// GlobalConfigPath returns Claude Code's global state file, .claude.json. It
+// sits in $CLAUDE_CONFIG_DIR when that is set, but otherwise in the home
+// directory itself (~/.claude.json), not under ~/.claude.
+func GlobalConfigPath() (string, error) {
+	if d := os.Getenv(EnvVar); d != "" {
+		return filepath.Join(d, ".claude.json"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("get home dir: %w", err)
+	}
+	return filepath.Join(home, ".claude.json"), nil
+}

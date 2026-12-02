@@ -20,7 +20,7 @@
 - `internal/style/` — Nerd Font icon mapping + ANSI color styles
 - `internal/config/` — config file loading and preset management
 - `internal/claudedir/` — Claude Code config dir (`$CLAUDE_CONFIG_DIR`, default `~/.claude`); every path under it goes through here
-- `internal/autocompact/` — resolves Claude Code's auto-compact window (env + settings precedence), which the stdin payload omits
+- `internal/autocompact/` — resolves Claude Code's auto-compact window (env + settings precedence, and "auto" via the feature flag cached in `.claude.json`), which the stdin payload omits
 - `internal/ratelimit/` — remembers each rate-limit window's last `resets_at` in `ccsl/cache/` so a window that just reset (dropped from the payload) shows 0% instead of reading as absent (Ultra has no 5h window)
 - `internal/tui/` — bubbletea TUI components for config editor
 - `internal/api/` — Anthropic API client for usage/billing data

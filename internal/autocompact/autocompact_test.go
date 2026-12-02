@@ -13,6 +13,8 @@ func hermetic(t *testing.T) {
 	t.Setenv(EnvWindow, "")
 	t.Setenv("DISABLE_AUTO_COMPACT", "")
 	t.Setenv("DISABLE_COMPACT", "")
+	t.Setenv("CLAUDE_CODE_REMOTE", "")
+	t.Setenv("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "")
 }
 
 func writeSettings(t *testing.T, dir, name, body string) string {
@@ -186,7 +188,7 @@ func TestResolve(t *testing.T) {
 			}
 			paths = append(paths, filepath.Join(dir, "missing.json"))
 
-			got := Resolve(model, paths)
+			got := Resolve(Input{Model: model, ModelWindow: 1_000_000, SettingsPaths: paths})
 			switch {
 			case got == nil && tt.want == nil:
 			case got == nil || tt.want == nil || *got != *tt.want:
@@ -217,5 +219,130 @@ func TestSettingsPaths(t *testing.T) {
 
 	if got := SettingsPaths(""); len(got) != 1 {
 		t.Errorf("SettingsPaths(\"\") = %v, want only the user file", got)
+	}
+}
+
+// autoFlag is a global config caching the "auto" feature flag the way Claude
+// Code 2.1.334 does.
+const autoFlag = `{"numStartups": 3,
+	"cachedGrowthBookFeatures": {"other": true, "tengu_glimmering_blanket": {
+		"hostPercent": 92,
+		"windows": {"claude-opus-5-5": 400000, "claude-sonnet-5": 600000, "default": 500000}}}}`
+
+func TestResolve_Auto(t *testing.T) {
+	tests := []struct {
+		name     string
+		env      map[string]string
+		settings string
+		global   string
+		in       Input
+		want     *Window
+	}{
+		{
+			name:   "unset on a 1M model takes the flag's window",
+			global: autoFlag,
+			in:     Input{Model: "claude-opus-5-5", ModelWindow: 1_000_000, ContextTokens: 150_000},
+			want:   &Window{400000, SourceAuto},
+		},
+		{
+			name:     "explicit auto behaves the same",
+			settings: `{"autoCompactWindow": "auto"}`,
+			global:   autoFlag,
+			in:       Input{Model: "claude-opus-5-5[1m]", ModelWindow: 1_000_000},
+			want:     &Window{400000, SourceAuto},
+		},
+		{
+			name:   "model missing from the flag uses its default",
+			global: autoFlag,
+			in:     Input{Model: "claude-haiku-5-5", ModelWindow: 1_000_000},
+			want:   &Window{500000, SourceAuto},
+		},
+		{
+			name:     "a numeric setting beats the flag",
+			settings: `{"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 1000000}}}`,
+			global:   autoFlag,
+			in:       Input{Model: "claude-opus-5-5", ModelWindow: 1_000_000},
+			want:     &Window{1000000, SourceSettings},
+		},
+		{
+			name:   "context past the lowered window keeps the full one",
+			global: autoFlag,
+			in:     Input{Model: "claude-opus-5-5", ModelWindow: 1_000_000, ContextTokens: 450_000},
+			want:   nil,
+		},
+		{
+			name:   "only native 1M models are lowered",
+			global: autoFlag,
+			in:     Input{Model: "claude-opus-5-5", ModelWindow: 200_000},
+			want:   nil,
+		},
+		{
+			name: "falls back to cachedFeatureFlags",
+			global: `{"cachedFeatureFlags": {"tengu_glimmering_blanket":
+				{"windows": {"claude-opus-5-5": 350000}}}}`,
+			in:   Input{Model: "claude-opus-5-5", ModelWindow: 1_000_000},
+			want: &Window{350000, SourceAuto},
+		},
+		{
+			name: "cachedGrowthBookFeatures wins even without the flag",
+			global: `{"cachedGrowthBookFeatures": {},
+				"cachedFeatureFlags": {"tengu_glimmering_blanket": {"windows": {"default": 400000}}}}`,
+			in:   Input{Model: "claude-opus-5-5", ModelWindow: 1_000_000},
+			want: nil,
+		},
+		{
+			name:   "flag value below Claude Code's floor is ignored",
+			global: `{"cachedGrowthBookFeatures": {"tengu_glimmering_blanket": {"windows": {"default": 200000}}}}`,
+			in:     Input{Model: "claude-opus-5-5", ModelWindow: 1_000_000},
+			want:   nil,
+		},
+		{
+			name:   "no flag cached",
+			global: `{"cachedGrowthBookFeatures": {"other": 1}}`,
+			in:     Input{Model: "claude-opus-5-5", ModelWindow: 1_000_000},
+			want:   nil,
+		},
+		{
+			name:     "auto-compact off",
+			settings: `{"autoCompactEnabled": false}`,
+			global:   autoFlag,
+			in:       Input{Model: "claude-opus-5-5", ModelWindow: 1_000_000},
+			want:     nil,
+		},
+		{
+			name:   "percentage override switches the lowering off",
+			env:    map[string]string{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "80"},
+			global: autoFlag,
+			in:     Input{Model: "claude-opus-5-5", ModelWindow: 1_000_000},
+			want:   nil,
+		},
+		{
+			name:   "remote sessions are not modelled",
+			env:    map[string]string{"CLAUDE_CODE_REMOTE": "1"},
+			global: autoFlag,
+			in:     Input{Model: "claude-opus-5-5", ModelWindow: 1_000_000},
+			want:   nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			hermetic(t)
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+			dir := t.TempDir()
+			in := tt.in
+			if tt.settings != "" {
+				in.SettingsPaths = []string{writeSettings(t, dir, "settings.json", tt.settings)}
+			}
+			in.GlobalConfigPath = writeSettings(t, dir, ".claude.json", tt.global)
+
+			got := Resolve(in)
+			switch {
+			case got == nil && tt.want == nil:
+			case got == nil || tt.want == nil || *got != *tt.want:
+				t.Errorf("Resolve() = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }

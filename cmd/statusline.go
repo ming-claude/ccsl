@@ -113,17 +113,20 @@ func RunStatusline() error {
 	g.Go(func() error {
 		t0 := time.Now()
 		defer func() { tCompact = time.Since(t0).Milliseconds() }()
-		var model, projectDir string
+		var in autocompact.Input
 		if stdin.Model != nil {
-			model = stdin.Model.ID
+			in.Model = stdin.Model.ID
 		}
-		if stdin.Workspace != nil {
+		if cw := stdin.ContextWindow; cw != nil {
+			in.ModelWindow, in.ContextTokens = cw.ContextWindowSize, cw.TotalInputTokens
+		}
+		projectDir := stdin.CWD
+		if stdin.Workspace != nil && stdin.Workspace.ProjectDir != "" {
 			projectDir = stdin.Workspace.ProjectDir
 		}
-		if projectDir == "" {
-			projectDir = stdin.CWD
-		}
-		compactWin = autocompact.Resolve(model, autocompact.SettingsPaths(projectDir))
+		in.SettingsPaths = autocompact.SettingsPaths(projectDir)
+		in.GlobalConfigPath, _ = claudedir.GlobalConfigPath()
+		compactWin = autocompact.Resolve(in)
 		return nil
 	})
 
