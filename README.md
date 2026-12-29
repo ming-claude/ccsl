@@ -118,9 +118,11 @@ Each theme has both non-block and block variants, except Solarized Light (block 
 ## Presets
 
 - **minimal** — single line: model, context, cost, git (compact overview)
-- **standard** — 3 lines: model/cwd/git, context/tokens/cost, usage/version
+- **standard** — 3 lines: model/cwd/git, context/tokens/cache/cost, usage/version
 - **full** — 5 lines: all 16 segment groups enabled
-- **dev** — 4 lines: model/context/tokens/cost, usage stats, git/diff, activity
+- **dev** — 4 lines: model/context/tokens/cache/cost, usage stats, git/diff, activity
+
+The cache segment shows the prompt-cache hit rate and cache lifetime when Claude Code supplies `prompt_cache`. The 5-hour and 7-day usage segments are separate: if Claude Code omits `rate_limits` (as it can with third-party providers), ccsl hides those segments rather than showing `loading...` or assuming 0% usage.
 
 ## Requirements
 

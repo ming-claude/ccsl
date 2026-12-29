@@ -206,6 +206,22 @@ func TestRunStatusline_RendersWellFormedOutput(t *testing.T) {
 	}
 }
 
+func TestRunStatusline_PromptCacheWithoutRateLimits(t *testing.T) {
+	const payload = `{"prompt_cache":{"warm":true,"caching_observed":true,"hit_ratio":0.98}}`
+	run := driveStatusline(t, statuslineOpts{payload: payload})
+	assertStatuslineWellFormed(t, run)
+
+	text := statuslineVisible(run)
+	if !strings.Contains(text, "98% hit") {
+		t.Errorf("missing prompt cache hit ratio:\n%s", text)
+	}
+	for _, unwelcome := range []string{"loading...", "0%"} {
+		if strings.Contains(text, unwelcome) {
+			t.Errorf("unexpected usage placeholder %q without rate_limits:\n%s", unwelcome, text)
+		}
+	}
+}
+
 // Every preset must survive the same payload: a preset is a layout, and a
 // layout that produces a malformed row breaks the status line for everyone on
 // it. This is also what keeps a preset from naming a group or child that no
